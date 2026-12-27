@@ -1,0 +1,1 @@
+import {serve,browser,sleep} from './cdp.mjs';const s=await serve(),b=await browser();const p=await b.page(s.url+'/test/art.html',{w:1000,h:1060,mobile:false});await sleep(1200);await p.shot('shots/art.png');console.log(p.errs);await b.close();s.close();process.exit(0)

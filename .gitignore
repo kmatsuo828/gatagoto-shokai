@@ -1,0 +1,9 @@
+_tools/
+_keys/
+shots/
+dist/
+android/build/
+test/patch*.py
+node_modules/
+*.jks
+pass.txt

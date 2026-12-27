@@ -1,0 +1,5 @@
+import {serve,browser,sleep} from './cdp.mjs';const s=await serve(),b=await browser();
+for(const [n,w,h] of [['land',844,390],['ipad',820,1180],['ipadL',1180,820],['small',360,640]]){const p=await b.page(s.url+'/web/index.html#hq',{w,h,dpr:1});await sleep(2600);await p.shot(`shots/z_${n}_1.png`);
+await p.ev(`(()=>{const {start,newState,opt}=window.__gtg;opt.speed=3;const st=newState({years:3,world:true,typhoon:true,seed:5,players:[{name:'こむぎ',ch:0,kind:'human'},{name:'みける',ch:5,kind:'cpu',lv:2},{name:'あまね',ch:4,kind:'cpu',lv:3},{name:'ごくう丸',ch:7,kind:'cpu',lv:1}]});st.players[0].tickets=['dice2','exact','ramune'];start(st)})()`);
+await p.until(`!document.querySelector('#acts').classList.contains('off')`,25000);await sleep(900);await p.shot(`shots/z_${n}_2.png`);await p.click('#btnCo');await sleep(500);await p.shot(`shots/z_${n}_4.png`);await p.click('.mask .x');await sleep(400);await p.click('#btnDice');await p.until(`!document.querySelector('#go').hidden`,15000);await sleep(900);await p.shot(`shots/z_${n}_3.png`);console.log(n,p.errs)}
+await b.close();s.close();process.exit(0)

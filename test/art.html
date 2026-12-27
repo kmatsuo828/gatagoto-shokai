@@ -1,0 +1,11 @@
+<!DOCTYPE html><meta charset="utf-8"><style>body{background:#7cc36a;margin:12px;font:12px sans-serif}div{display:inline-block;width:84px;margin:3px;text-align:center}.b div{width:110px}</style>
+<section class="b" id="a"></section><section id="m"></section>
+<script type="module">
+import * as A from '../web/js/art.js';import {CHARS,TOWNS} from '../web/js/data.js';
+const a=document.getElementById('a'),m=document.getElementById('m');
+CHARS.forEach((c,i)=>a.innerHTML+=`<div>${A.face(i,i%4)}${c.name}</div>`);a.innerHTML+='<br>';
+CHARS.forEach((c,i)=>a.innerHTML+=`<div>${A.face(i,i%4,i%2?'happy':'sad')}</div>`);a.innerHTML+='<br>';
+for(let i=0;i<4;i++)a.innerHTML+=`<div>${A.token(i*2,i,i==3)}</div>`;for(let l=1;l<4;l++)a.innerHTML+=`<div>${A.typhoon(l)}</div>`;a.innerHTML+=`<div>${A.typhoon(1,'sleep')}</div><div>${A.FEST}</div><div>${A.appIcon()}</div>`;
+[...new Set(TOWNS.map(t=>t.mark))].forEach(k=>m.innerHTML+=`<div>${A.mark(k)}${k}</div>`);
+['gain','loss','ticket','onsen','event'].forEach(k=>m.innerHTML+=`<div>${A.nodeIcon(k)}</div>`);for(const k in A.DECO)A.DECO[k].forEach(s=>m.innerHTML+=`<div>${s}</div>`);
+</script>
