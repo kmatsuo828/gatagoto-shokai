@@ -1,0 +1,4 @@
+// 公開ページ: 表示→オフライン保存→電波なしで再読込しても遊べるか
+import {browser,sleep} from './cdp.mjs';const b=await browser(),p=await b.page(process.argv[2]+'#hq',{dpr:2});await sleep(5000);
+console.log('3D',await p.ev('!!window.__gtg.map.R'),'保存係',await p.ev(`navigator.serviceWorker.ready.then(r=>!!r.active)`));await sleep(1500);console.log('保存数',await p.ev(`caches.keys().then(async k=>(await(await caches.open(k[0])).keys()).length)`));
+await p.c('Network.enable');await p.c('Network.emulateNetworkConditions',{offline:true,latency:0,downloadThroughput:0,uploadThroughput:0});await p.c('Page.reload');await sleep(4000);await p.click('#new');await sleep(500);await p.click('.go');await p.until(`!document.querySelector('#acts').classList.contains('off')`,25000);await sleep(900);await p.shot('shots/live_offline.png');console.log('電波なしで開始OK',p.errs);await b.close();process.exit(0)
