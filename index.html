@@ -1,0 +1,57 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<title>がたごと商会 — にっぽん鉄道すごろく</title>
+<meta name="description" content="動物の社長になって列車で全国47都道府県と離島をめぐり、名物のお店を集めて町おこし。1人でも、みんなでも遊べる鉄道すごろくゲーム。">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="theme-color" content="#26a9c0">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="がたごと商会">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/apple-180.png">
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body data-scene="title">
+<canvas id="map" aria-label="ゲームの地図"></canvas>
+
+<div id="hud">
+  <div id="top">
+    <div class="bar"><div id="date"></div><button id="festbar" aria-label="お祭りの町を見る"></button><button id="btnMenu" aria-label="メニュー"><i></i><i></i><i></i></button></div>
+    <div id="rank"></div>
+  </div>
+  <span id="net" hidden></span>
+  <button id="btnBack" hidden>列車へもどる</button>
+  <div id="bottom">
+    <p id="hint" hidden></p>
+    <div id="go" hidden></div>
+    <div id="acts" class="off">
+      <button id="btnTic" class="act">きっぷ<span>0</span></button>
+      <button id="btnDice" class="act dicebtn"><i class="d"><b></b><b></b><b></b><b></b><b></b></i>サイコロ</button>
+      <div class="side"><button id="btnMap" class="act mini">全体図</button><button id="btnCo" class="act mini">会社</button></div>
+    </div>
+  </div>
+</div>
+
+<div id="title">
+  <canvas id="sky" aria-hidden="true"></canvas>
+  <div class="inner">
+    <h1 aria-label="がたごと商会"><span>が</span><span>た</span><span>ご</span><span>と</span><b>商会</b></h1>
+    <p>にっぽん鉄道すごろく</p>
+    <nav>
+      <button id="cont" class="btn yel" hidden>つづきから<small></small></button>
+      <button id="new" class="btn yel">はじめる<small>1人でも、1台をまわして4人でも</small></button>
+      <button id="online" class="btn">はなれてあそぶ<small>通信対戦 最大4人</small></button>
+      <div class="row"><button id="how" class="btn sm">あそびかた</button><button id="conf" class="btn sm">せってい</button></div>
+    </nav>
+  </div>
+</div>
+
+<canvas id="fx" aria-hidden="true"></canvas>
+<div id="layer"></div>
+<script type="module" src="js/main.js"></script>
+</body>
+</html>
