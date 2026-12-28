@@ -1,5 +1,5 @@
 // 検査用: 画面なしのEdgeを動かして、操作と撮影をする小さな道具（外部ライブラリなし）
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -17,6 +17,15 @@ export function serve(root = ROOT) {
 }
 export async function browser() {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'gtg-'));
+  // この検査が作った一時データは、途中で落ちた場合も含めて終わるときに片付ける（1回70MBほど残るため）
+  const nap = ms => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+  const tidy = () => {
+    if (!fs.existsSync(dir)) return;
+    if (pr?.pid && pr.exitCode === null) spawnSync('taskkill', ['/PID', String(pr.pid), '/T', '/F'], { stdio: 'ignore' }); // 自分が起動したブラウザだけ
+    for (let i = 0; i < 40; i++) { try { fs.rmSync(dir, { recursive: true, force: true }); return; } catch { nap(200); } }
+    console.log('一時データが残りました', dir);
+  };
+  process.once('exit', tidy);
   const pr = spawn('C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe', ['--headless=new', '--remote-debugging-port=0', '--user-data-dir=' + dir, '--no-first-run', '--mute-audio', '--autoplay-policy=no-user-gesture-required', '--disable-features=WebRtcHideLocalIpsWithMdns', '--hide-scrollbars', 'about:blank'], { stdio: ['ignore', 'ignore', 'pipe'] });
   const ws = await new Promise((r, j) => { let b = ''; pr.stderr.on('data', d => { b += d; const m = b.match(/ws:\/\/\S+/); if (m) r(m[0]); }); setTimeout(() => j(Error('Edgeが起動しない ' + b)), 20000); });
   const sock = new WebSocket(ws); await new Promise(r => sock.onopen = r);
@@ -43,6 +52,6 @@ export async function browser() {
     };
     return P;
   }
-  return { page, close: async () => { try { await send('Browser.close'); } catch { } sock.close(); } };
+  return { page, close: async () => { try { await send('Browser.close'); } catch { } sock.close(); for (let i = 0; i < 50 && pr.exitCode === null; i++) await sleep(100); tidy(); } };
 }
 export const sleep = ms => new Promise(r => setTimeout(r, ms));
