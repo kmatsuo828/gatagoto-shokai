@@ -16,7 +16,10 @@ export function serve(root = ROOT) {
   });
 }
 export async function browser() {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'gtg-'));
+  // 検査は何度も起動して重いので、.tools-path（道具の置き場所）があればそのドライブを使う
+  const tp = new URL('../.tools-path', import.meta.url), base = fs.existsSync(tp) ? path.join(fs.readFileSync(tp, 'utf8').trim(), 'tmp') : os.tmpdir();
+  fs.mkdirSync(base, { recursive: true });
+  const dir = fs.mkdtempSync(path.join(base, 'gtg-'));
   // この検査が作った一時データは、途中で落ちた場合も含めて終わるときに片付ける（1回70MBほど残るため）
   const nap = ms => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
   const tidy = () => {
