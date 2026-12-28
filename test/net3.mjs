@@ -1,6 +1,6 @@
 // 3台（作った人＋2人）で通信対戦。空席をはさむ・質問が本人だけに届く・回答中の切断と復帰・最終結果まで: node test/net3.mjs [URL]
 import {serve,browser,sleep} from './cdp.mjs';const U0=process.argv[2],s=U0?null:await serve(),b=await browser(),U=U0||s.url+'/web/index.html',log=(...a)=>console.log(...a);
-const P=[];for(let i=0;i<3;i++)P.push(await b.page(U+'#hq',{dpr:1}));await sleep(3000);for(const p of P){await p.ev(`localStorage.setItem('gatagoto.conf',JSON.stringify({bgm:0,se:0,speed:3,view:'2d'}))`);await p.c('Page.reload')}await sleep(2500);const [A,B,C]=P;
+const P=[];for(let i=0;i<3;i++)P.push(await b.page(U+'#hq',{dpr:1}));await sleep(3000);for(const p of P){await p.ev(`localStorage.setItem('gatagoto.conf',JSON.stringify({bgm:0,se:0,speed:3,view:'2d'}));localStorage.setItem('gatagoto.seen','["main","move","shop"]')`);await p.c('Page.reload')}await sleep(2500);const [A,B,C]=P;
 await A.click('#online');await sleep(400);await A.click('[data-r=host]');const code=await A.until(`document.querySelector('.code b')?.textContent`,25000);
 const join=async p=>{await p.click('#online');await sleep(400);await p.click('[data-r=join]');await sleep(400);await p.ev(`document.querySelector('#jc').value='${code}'`);await p.click('[data-a=ok]')};
 await join(B);await A.until(`!!window.__gtg.host.seats[1]`,25000);await join(C);await A.until(`!!window.__gtg.host.seats[2]`,25000);log('3台そろった',code);

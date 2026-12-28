@@ -1,17 +1,22 @@
 // 画面の部品と、できごとの見せ方
-import { TOWNS, SHOPS, REGIONS, OVERSEAS, CHARS, TICKETS, SEAT_COLORS, SPACE, SEASONS, PREFS } from './data.js';
+import { TOWNS, SHOPS, REGIONS, OVERSEAS, CHARS, KINDS, TICKETS, SEAT_COLORS, SPACE, SEASONS, PREFS } from './data.js';
 import { NODES, distFrom } from './geo.js';
 import { face, typhoon, mark, nodeIcon, FEST, COIN } from './art.js';
-import { yen, assetsOf, incomeOf, shopIncome, shopValue, shopsOf, ranking, upCost, townOwner, seasonOf, monthName, prefsOf, LV_NAME, inPlay } from './engine.js';
+import { yen, assetsOf, incomeOf, shopIncome, shopValue, shopsOf, ranking, comboOf, shopPrice, upPrice, townOwner, seasonOf, monthName, prefsOf, LV_NAME, inPlay } from './engine.js';
+import { moveAdvice, buyPreview, goals, skillOf } from './advice.js';
 import { se, bgm } from './audio.js';
 
 export const $ = (s, r = document) => r.querySelector(s);
 export const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 export const sleep = ms => new Promise(r => setTimeout(r, ms));
-export const opt = { speed: 1 };
+export const opt = { speed: 1, hold: false, handoff: true, guide: true, seen: new Set(), onSeen() { } };
 const ms = n => n / opt.speed;
 
 const TIC = id => { const t = TICKETS[id]; return `<div class="tic ${t.kind}"><i>${t.icon}</i><b>${t.name}</b></div>`; };
+const TAG = { fest: 'お祭り', earn: 'お店', onsen: '湯けむり', stamp: 'スタンプ', ticket: 'きっぷ' };
+const yenS = v => Math.abs(v) < 10000 ? yen(v) : (v / 10000).toFixed(Math.abs(v) < 1e6 ? 1 : 0).replace(/\.0$/, '') + '億円';
+const pct = v => Math.round(v * 100) + '%';
+const kd = (s, i) => s.cfg.combo ? `<i class="kd k-${SHOPS[i].kind}">${KINDS[SHOPS[i].kind].icon}</i>` : '';
 const KIND = { move: '進む', help: '自分に使う', foe: '相手に使う' };
 
 // ---- 重ねて出す紙（シート）。閉じるまで待つ ----
@@ -33,18 +38,19 @@ export const closeSheets = () => document.querySelectorAll('.mask').forEach(w =>
 export const ask2 = (t, yes = 'はい', no = 'やめる') => sheet(`<h2>${t}</h2><div class="row"><button class="btn" data-r="">${no}</button><button class="btn red" data-r="y">${yes}</button></div>`, { cls: 'mid', close: false });
 
 // ---- 自動で消える札（タップで早送り） ----
-export function pop(html, { cls = '', time = 1500, hold = false } = {}) {
+export const pop = (...a) => showPop(...a);
+function showPop(html, { cls = '', time = 1500, hold = false } = {}) {
   return new Promise(res => {
-    const w = document.createElement('div'); w.className = 'pop ' + cls; w.innerHTML = html; let to;
+    const w = document.createElement('div'); w.className = 'pop ' + cls + (hold ? ' hold' : ''); w.innerHTML = html; let to;
     const done = () => { if (w.gone) return; w.gone = true; clearTimeout(to); w.classList.add('out'); setTimeout(() => w.remove(), 180); res(); };
     w.done = done; w.addEventListener('pointerdown', done); if (!hold) to = setTimeout(done, ms(time)); $('#layer').append(w);
   });
 }
 const readTime = t => 900 + t.length * 42;
-function card(s, { p, text, v, icon, art, tone = '', mood, time }) {
+function showCard(s, { p, text, v, icon, art, tone = '', mood, time }) {
   const pl = s.players[p], m = mood || (tone === 'bad' ? 'sad' : 'happy');
   const pic = art || (pl ? face(pl.ch, p, m) : '');
-  return pop(`<div class="card ${tone}"><div class="pic">${pic}${icon ? `<em>${icon}</em>` : ''}</div><div class="tx"><p>${esc(text)}</p>${v ? `<strong class="${v < 0 ? 'neg' : 'pos'}">${v > 0 ? '＋' : ''}${yen(v)}</strong>` : ''}</div></div>`, { time: time || readTime(text) + (v ? 350 : 0) });
+  return pop(`<div class="card ${tone}"><div class="pic">${pic}${icon ? `<em>${icon}</em>` : ''}</div><div class="tx"><p>${esc(text)}</p>${v ? `<strong class="${v < 0 ? 'neg' : 'pos'}">${v > 0 ? '＋' : ''}${yen(v)}</strong>` : ''}</div></div>`, { time: time || readTime(text) + (v ? 350 : 0), hold: opt.hold });
 }
 
 // ---- サイコロ ----
@@ -79,19 +85,22 @@ export function burst(n = 5, kind = 'fire') {
 
 // ================= ゲーム画面 =================
 export class Stage {
-  constructor(map) { this.map = map; this.s = null; this.mine = () => false; map.onTap = i => this.tapNode(i); map.onFree = () => $('#btnBack').hidden = false; }
+  constructor(map) { this.map = map; this.s = null; this.ended = new WeakSet(); this.mine = () => false; map.onTap = i => this.tapNode(i); map.onFree = () => $('#btnBack').hidden = false; }
+  // 終えたゲームの演出の残りが、次のゲームの画面を上書きしないようにする
+  end(...states) { states.forEach(s => s && this.ended.add(s)); }
   hud(s = this.s) {
-    this.s = s; const cur = s.players[s.pi], d = s.fest >= 0 ? distFrom(s.fest, s.cfg.world) : [], rk = ranking(s), m = seasonOf(s.month);
+    if (!s || this.ended.has(s)) return; this.s = s; const cur = s.players[s.pi], d = s.fest >= 0 ? distFrom(s.fest, s.cfg.world) : [], rk = ranking(s), m = seasonOf(s.month);
     document.body.dataset.season = m;
     $('#date').innerHTML = `<b>${s.year}</b>年目<b>${monthName(s.month)}</b>月<small>${SEASONS[m]}</small>`;
     $('#festbar').innerHTML = s.fest >= 0 ? `<span>${FEST}</span><div><small>お祭りの町</small><b>${TOWNS[s.fest].name}</b></div><em>あと<b>${d[cur.pos]}</b></em>` : '';
-    $('#rank').innerHTML = s.players.map(p => `<button data-p="${p.i}" class="chip ${p.i === s.pi ? 'on' : ''}" style="--c:${SEAT_COLORS[p.i]}" aria-label="${esc(p.name)}社長の会社を見る"><span>${face(p.ch, p.i, p.stop ? 'sad' : 'n')}</span><div><small>${rk.indexOf(p.i) + 1}位 ${esc(p.name)}</small><b>${yen(p.cash)}</b></div>${s.ty.on === p.i ? `<i class="ty">${typhoon(s.ty.lv)}</i>` : ''}${p.guard ? '<i class="gd">守</i>' : ''}${p.auto ? '<i class="gd au">代打</i>' : ''}</button>`).join('');
+    $('#rank').innerHTML = s.players.map(p => `<button data-p="${p.i}" class="chip ${p.i === s.pi ? 'on' : ''}" style="--c:${SEAT_COLORS[p.i]}" aria-label="${esc(p.name)}社長の会社を見る"><span>${face(p.ch, p.i, p.stop ? 'sad' : 'n')}</span><div><small>${rk.indexOf(p.i) + 1}位 ${esc(p.name)}</small><b><i>現金</i>${yenS(p.cash)}</b></div>${s.ty.on === p.i ? `<i class="ty">${typhoon(s.ty.lv)}</i>` : ''}${p.guard ? '<i class="gd">守</i>' : ''}${p.auto ? '<i class="gd au">代打</i>' : ''}</button>`).join('');
     $('#btnTic span').textContent = cur.tickets.length;
   }
   bar(on, msg) { $('#acts').classList.toggle('off', !on); $('#hint').textContent = msg || ''; $('#hint').hidden = !msg; }
 
   // ---- できごと ----
   async play(e, s) {
+    if (this.ended.has(s)) return; const on = () => !this.ended.has(s), pop = (...a) => on() ? showPop(...a) : Promise.resolve(), card = (...a) => on() ? showCard(...a) : Promise.resolve();
     const M = this.map, pl = e.p != null ? s.players[e.p] : null; const T = i => TOWNS[i];
     const fresh = !this.s || e.t === 'resume' || e.t === 'start'; this.s = s;
     if (!fresh) M.s = s; // 通信では毎回別の状態が届く。移動中の座標は保つ
@@ -133,11 +142,12 @@ export class Stage {
       case 'typhoonGrow': this.hud(s); se('wind'); M.shake = 1; if (e.lv === 3) bgm('wind'); await pop(`<div class="grow">${typhoon(e.lv)}<h1>${e.lv === 3 ? '大嵐ビュー太になった！' : '突風ビュー太に育った！'}</h1><p>${e.lv === 3 ? '早く温泉（湯けむり駅）へ！ それとも、だれかとすれちがう？' : 'いたずらが、ちょっと強くなった…'}</p></div>`, { time: 2300 }); break;
       case 'typhoonOff': M.syncTy(s); this.hud(s); se('warp'); bgm('s' + seasonOf(s.month)); await card(s, { text: e.text, art: typhoon(1), tone: 'good' }); break;
       case 'typhoonMove': { M.ty.show = true; const n = NODES[e.path[0]]; M.ty.x = n.x; M.ty.y = n.y; M.lookNode(e.path.at(-1)); se('wind'); await sleep(ms(250)); await M.tyMove(e.path, ms(330)); await pop(`<div class="small">${typhoon(s.ty.lv)}<p>ビュー太が <b>${esc(s.players[e.target].name)}社長</b> の現金のにおいに寄ってきた…</p></div>`, { time: 1000 }); break; }
-      case 'news': this.hud(s); se('month'); await pop(`<div class="news"><h2>列島しんぶん</h2><p>${esc(e.text)}</p>${e.gains?.some(v => v) ? `<ul>${s.players.map(p => e.gains[p.i] ? `<li>${face(p.ch, p.i, 'happy')}<b>＋${yen(e.gains[p.i])}</b></li>` : '').join('')}</ul>` : ''}${e.ids ? `<ul>${s.players.map(p => `<li>${face(p.ch, p.i, 'happy')}<b>${e.gifts?.[p.i] ?? TICKETS[e.ids[p.i]].name}</b></li>`).join('')}</ul>` : ''}</div>`, { time: 2500 }); break;
+      case 'news': this.hud(s); se('month'); await pop(`<div class="news"><h2>列島しんぶん</h2><p>${esc(e.text)}</p>${e.gains?.some(v => v) ? `<ul>${s.players.map(p => e.gains[p.i] ? `<li>${face(p.ch, p.i, 'happy')}<b>＋${yen(e.gains[p.i])}</b></li>` : '').join('')}</ul>` : ''}${e.ids ? `<ul>${s.players.map(p => `<li>${face(p.ch, p.i, 'happy')}<b>${e.gifts?.[p.i] ?? TICKETS[e.ids[p.i]].name}</b></li>`).join('')}</ul>` : ''}</div>`, { time: 2500, hold: opt.hold }); break;
       case 'settle': this.hud(s); bgm('title'); await this.settle(e, s); break;
+      case 'skill': this.hud(s); await pop(`<div class="small sk">${face(pl.ch, e.p, 'happy')}<p><b>得意わざ</b>${esc(e.text)}</p></div>`, { time: 1100 }); break;
       case 'final': bgm('fest'); await this.final(e.res, s); break;
     }
-    if (!['move', 'warp', 'typhoonMove'].includes(e.t)) M.syncTy(s);
+    if (on() && !['move', 'warp', 'typhoonMove'].includes(e.t)) M.syncTy(s);
   }
 
   chart(s) {
@@ -150,27 +160,43 @@ export class Stage {
   }
   autoNext() { return this.net ? 9000 : this.s.players.some(p => this.mine(p.i)) ? 0 : 2500; }
   async final(r, s) {
-    for (const a of r.awards) if (a.who.length) { se('bigcoin'); await pop(`<div class="gold"><small>${a.why}</small><h1>${a.name}</h1><div class="faces">${a.who.map(i => `<span>${face(s.players[i].ch, i, 'happy')}<small>${esc(s.players[i].name)}</small></span>`).join('')}</div><p class="pz">賞金<b>${yen(a.v)}</b></p></div>`, { time: 2600 }); }
-    burst(12); se('fanfare');
-    await sheet(`<h2 class="hd">さいしゅう結果</h2><div class="champ">${face(s.players[r.rank[0]].ch, r.rank[0], 'happy')}<h1>${esc(s.players[r.rank[0]].name)}社長の優勝！</h1></div>${this.chart(s)}<div class="tbl">${r.rank.map((i, k) => { const p = s.players[i]; return `<div class="ln" style="--c:${SEAT_COLORS[i]}"><b class="no">${k + 1}</b><span>${face(p.ch, i, k ? 'n' : 'happy')}</span><div><small>${esc(p.name)}社長</small><b>${yen(r.total[i])}</b></div><em>一番乗り<b>${p.arrive}回</b> スタンプ<b>${p.stamps.length}</b></em></div>`; }).join('')}</div><button class="btn red wide" data-r="1">タイトルへもどる</button>`, { cls: 'full', close: false });
+    for (const a of r.awards) if (a.who.length && !this.ended.has(s)) { se('bigcoin'); await pop(`<div class="gold"><small>${a.why}</small><h1>${a.name}</h1><div class="faces">${a.who.map(i => `<span>${face(s.players[i].ch, i, 'happy')}<small>${esc(s.players[i].name)}</small></span>`).join('')}</div><p class="pz">賞金<b>${yen(a.v)}</b></p></div>`, { time: 2600 }); }
+    if (this.ended.has(s)) return;
+    burst(12); se('fanfare'); const b0 = [...r.rank].sort((a, b) => r.base[b] - r.base[a]), was = b0.indexOf(r.rank[0]);
+    await sheet(`<h2 class="hd">さいしゅう結果</h2><div class="champ">${face(s.players[r.rank[0]].ch, r.rank[0], 'happy')}<h1>${esc(s.players[r.rank[0]].name)}社長の優勝！</h1>${was > 0 ? `<p class="flip">決算${was + 1}位から、賞金で大逆転！</p>` : ''}</div>${this.chart(s)}<div class="tbl">${r.rank.map((i, k) => { const p = s.players[i]; return `<div class="ln" style="--c:${SEAT_COLORS[i]}"><b class="no">${k + 1}</b><span>${face(p.ch, i, k ? 'n' : 'happy')}</span><div><small>${esc(p.name)}社長</small><b>${yen(r.total[i])}</b><small class="br">決算 ${yen(r.base[i])}${r.total[i] > r.base[i] ? ` ＋ 賞金 ${yen(r.total[i] - r.base[i])}` : ''}</small></div><em>一番乗り<b>${p.arrive}回</b> スタンプ<b>${p.stamps.length}</b></em></div>`; }).join('')}</div><button class="btn red wide" data-r="1">タイトルへもどる</button>`, { cls: 'full', close: false });
   }
 
   // ---- 社長に聞く ----
   async ask(pi, req, s) {
     this.s = s; this.hud(s); this.stopAsk?.();
-    const quit = new Promise(r => this.stopAsk = () => { closeSheets(); r('AUTO'); });
-    const a = await Promise.race([this['ask_' + req.k](s.players[pi], req, s), quit]);
+    let dead = false; const quit = new Promise(r => this.stopAsk = () => { dead = true; closeSheets(); r('AUTO'); });
+    const go = async () => {
+      const p = s.players[pi];
+      if (opt.handoff && this.last !== pi && s.players.filter(q => this.mine(q.i)).length > 1) await sheet(`<div class="hand" style="--c:${SEAT_COLORS[pi]}">${face(p.ch, pi, 'happy')}<h2>${esc(p.name)}社長の番です</h2><p class="mt">端末をわたしてから押してください</p></div><button class="btn red wide ok" data-r="1">はじめる</button>`, { cls: 'mid', close: false });
+      this.last = pi; if (GUIDE[req.k]) await this.guide(req.k, p, s);
+      if (dead) return 'AUTO'; // 手引きの間に打ち切られたら、古い入力を出さない
+      return this['ask_' + req.k](p, req, s);
+    };
+    const a = await Promise.race([go(), quit]);
     this.stopAsk = null;
     if (req.k === 'main') {
       $('#btnDice').onclick = $('#btnTic').onclick = null;
       $('#btnDice').classList.remove('pulse');
     }
-    this.bar(false); this.map.hi = null; this.map.sel = -1; this.pickCb = null; $('#go').hidden = true; return a;
+    this.bar(false); this.map.hi = null; this.map.sel = -1; this.pickCb = null; $('#go').hidden = $('#tips').hidden = true; return a;
+  }
+  // はじめての人への手引き（それぞれ1回だけ）
+  async guide(k, p, s) {
+    if (!opt.guide || opt.seen.has(k)) return; opt.seen.add(k); opt.onSeen();
+    const [h, t] = GUIDE[k](s), r = await sheet(`<div class="coach">${face(p.ch, p.i, 'happy')}<h2>${h}</h2></div><p class="ct">${t}</p><div class="row"><button class="btn sm" data-r="skip">手引きはいらない</button><button class="btn red ok" data-r="1">わかった</button></div>`, { cls: 'mid', close: false });
+    if (r === 'skip') { Object.keys(GUIDE).forEach(x => opt.seen.add(x)); opt.onSeen(); }
   }
   ask_main(p, req, s) {
     return new Promise(res => {
       this.map.lookNode(p.pos); this.bar(true); $('#btnDice').classList.add('pulse');
       const end = v => { $('#btnDice').onclick = $('#btnTic').onclick = null; $('#btnDice').classList.remove('pulse'); res(v); };
+      const g = goals(s, p.i)[0], T = $('#tips'); T.hidden = !g;
+      if (g) { T.innerHTML = `<button class="goal"><i>つぎの目標</i>${esc(g.text)}</button>`; T.firstChild.onclick = () => { if (g.town < 0) return this.stamps(p.i, s); se('tap'); this.map.lookNode(g.town); this.map.free = false; $('#btnBack').hidden = false; }; }
       $('#btnDice').onclick = () => { se('tap'); end({ roll: 1 }); };
       $('#btnTic').onclick = async () => { se('tap'); const a = await this.ticketMenu(p, req, s); if (a) end(a); };
     });
@@ -190,16 +216,23 @@ export class Stage {
   ask_move(p, req, s) {
     return new Promise(res => {
       const d = distFrom(s.fest, s.cfg.world), M = this.map; M.hi = new Map(req.opts.map(i => [i, d[i]])); M.frame([p.pos, ...req.opts]); this.bar(false, '光っている駅をタップして行き先をえらぶ');
-      const best = [...req.opts].sort((a, b) => d[a] - d[b])[0];
-      const show = i => { M.sel = i; const n = NODES[i], T = n.town >= 0 ? TOWNS[n.town] : null, own = T ? T.shops.filter(x => s.own[x] < 0).length : 0; $('#go').hidden = false; $('#go').innerHTML = `<span>${T ? mark(T.mark) : nodeIcon(n.type, n.sea)}</span><div><b>${T ? T.name : SPACE[n.type].name}</b><small>${i === s.fest ? 'お祭りの町！' : `お祭りまで あと${d[i]}`}${T ? `・空き${own}軒` : ''}</small></div><button class="btn red">ここへ行く</button>`; $('#go button').onclick = () => { se('tap'); res({ to: i }); }; };
+      const adv = moveAdvice(s, p.i, req.opts, !!req.bargain), best = adv[0]?.to ?? [...req.opts].sort((a, b) => d[a] - d[b])[0], tips = $('#tips');
+      const show = i => {
+        M.sel = i; const n = NODES[i], T = n.town >= 0 ? TOWNS[n.town] : null, free = T ? T.shops.filter(x => s.own[x] < 0).length : 0, why = adv.find(x => x.to === i);
+        $('#go').hidden = false; $('#go').innerHTML = `<span>${T ? mark(T.mark) : nodeIcon(n.type, n.sea)}</span><div><b>${T ? T.name : SPACE[n.type].name}</b>${why ? `<small class="why">${esc(why.text)}</small>` : ''}${why?.tag === 'fest' ? '' : `<small>${i === s.fest ? 'お祭りの町！' : `お祭りまで あと${d[i]}`}${T ? `・空き${free}軒` : ''}</small>`}</div><button class="btn red">ここへ行く</button>`;
+        $('#go button').onclick = () => { se('tap'); res({ to: i }); };
+        tips.hidden = adv.length < 2; tips.innerHTML = adv.map((x, k) => `<button data-to="${x.to}" class="tip t-${x.tag} ${x.to === i ? 'on' : ''}">${k ? '' : '<i>おすすめ</i>'}${TAG[x.tag]}</button>`).join('');
+        tips.querySelectorAll('button').forEach(q => { q.onclick = () => { se('tap'); show(+q.dataset.to); }; });
+      };
       this.pickCb = i => { if (!M.hi.has(i)) return false; if (M.sel === i) { se('tap'); res({ to: i }); } else { se('tap'); show(i); } return true; };
       show(best);
     });
   }
   async ask_shop(p, req, s) {
-    const T = TOWNS[req.town], k = req.bargain ? .5 : 1, sel = new Set(), cost = i => s.own[i] === p.i ? upCost(s, i) : Math.round(SHOPS[i].price * k), sum = () => [...sel].reduce((a, i) => a + cost(i), 0);
-    const row = i => { const o = s.own[i], q = SHOPS[i], mine = o === p.i, max = mine && s.lv[i] >= 2, foe = o >= 0 && !mine, no = foe || max || (!sel.has(i) && cost(i) + sum() > p.cash); const inc = Math.round(q.price * q.rate / 100); return `<button data-a="t" data-i="${i}" class="shop ${sel.has(i) ? 'sel' : ''} ${o >= 0 ? 'own' : ''}" ${no ? 'disabled' : ''} style="--c:${o >= 0 ? SEAT_COLORS[o] : 'transparent'}"><i class="ck"></i><div><b>${q.name}</b><small>${foe ? esc(s.players[o].name) + '社長のお店' : max ? '大繁盛（これ以上は大きくできない）' : mine ? `自分のお店を${LV_NAME[s.lv[i] + 1]}する` : `収益 年${yen(inc)}（${q.rate}%）`}</small></div><em>${foe || max ? '' : yen(cost(i))}</em></button>`; };
-    const draw = w => { $('.shops', w).innerHTML = T.shops.map(row).join(''); $('.tot', w).innerHTML = `のこり <b>${yen(p.cash - sum())}</b>`; $('.ok', w).textContent = sel.size ? `${yen(sum())}で買う` : '買わない'; };
+    const T = TOWNS[req.town], sel = new Set(), cost = i => s.own[i] === p.i ? upPrice(s, p.i, i) : shopPrice(s, p.i, i, !!req.bargain), pick = () => [[...sel].filter(i => s.own[i] < 0), [...sel].filter(i => s.own[i] === p.i)], sum = () => [...sel].reduce((a, i) => a + cost(i), 0);
+    const row = i => { const o = s.own[i], q = SHOPS[i], mine = o === p.i, max = mine && s.lv[i] >= 2, foe = o >= 0 && !mine, no = foe || max || (!sel.has(i) && cost(i) + sum() > p.cash); const inc = Math.round(q.price * q.rate / 100); return `<button data-a="t" data-i="${i}" class="shop ${sel.has(i) ? 'sel' : ''} ${o >= 0 ? 'own' : ''}" ${no ? 'disabled' : ''} style="--c:${o >= 0 ? SEAT_COLORS[o] : 'transparent'}"><i class="ck"></i><div><b>${kd(s, i)}${q.name}</b><small>${foe ? esc(s.players[o].name) + '社長のお店' : max ? '大繁盛（これ以上は大きくできない）' : mine ? `自分のお店を${LV_NAME[s.lv[i] + 1]}する` : `収益 年${yen(inc)}（${q.rate}%）`}</small></div><em>${foe || max ? '' : yen(cost(i))}</em></button>`; };
+    const draw = w => { $('.shops', w).innerHTML = T.shops.map(row).join(''); const v = buyPreview(s, p.i, ...pick(), !!req.bargain);
+      $('.tot', w).innerHTML = `<div><small>のこる現金</small><b class="${v.warn ? 'neg' : ''}">${yen(v.cash)}</b></div><div><small>1年の収益</small><b>${yen(v.incomeBefore)}</b>${sel.size ? `<strong class="pos">＋${yen(v.incomeAfter - v.incomeBefore)}</strong>` : ''}</div>${v.mono ? `<p class="up">町おこし達成！ ${T.name}の収益が2倍</p>` : ''}${v.combos.slice(0, 2).map(c => `<p class="up">「${KINDS[c.kind].name}」${c.n}軒！ この業種の収益＋${pct(c.rate)}</p>`).join('')}${v.combos.length > 2 ? `<p class="up">ほか${v.combos.length - 2}業種ものれん会アップ！</p>` : ''}${v.warn ? `<p class="warn">${esc(v.warn)}</p>` : ''}`; $('.ok', w).textContent = sel.size ? `${yen(sum())}で買う` : '買わない'; };
     const free = T.shops.filter(i => s.own[i] < 0 || s.own[i] === p.i).length === T.shops.length;
     const r = await sheet(`<div class="town"><span>${mark(T.mark)}</span><div><small>${T.pref}・${REGIONS[T.region].name}</small><h2>${T.name}</h2></div></div>${req.bargain ? '<p class="sale">そろばん効果で半額！</p>' : ''}${free ? '<p class="mt">ぜんぶ集めると「町おこし」。この町の収益が2倍！</p>' : ''}<div class="shops"></div><div class="tot"></div><div class="row"><button class="btn sm" data-a="all">買えるだけ</button><button class="btn red ok" data-r="ok"></button></div>`, {
       close: false, on: {
@@ -208,7 +241,7 @@ export class Stage {
       },
     });
     if (r == null) return { buy: [], up: [] };
-    return { buy: [...sel].filter(i => s.own[i] < 0), up: [...sel].filter(i => s.own[i] === p.i) };
+    const [buy, up] = pick(); return { buy, up };
   }
   async ask_pick(p, req) { se('ticket'); return { id: await sheet(`<h2 class="hd">きっぷ売り場</h2><p class="mt">1枚えらんで持っていける</p><div class="tlist">${req.list.map(id => `<button data-r="${id}">${TIC(id)}<div><small class="${TICKETS[id].kind}">${KIND[TICKETS[id].kind]}</small><p>${TICKETS[id].desc}</p></div></button>`).join('')}</div>`, { close: false }) }; }
   async ask_discard(p, req) { return { id: await sheet(`<h2 class="hd">きっぷ入れがいっぱい！</h2><p class="mt">「${TICKETS[req.id].name}」と入れかえるきっぷは？</p><div class="tlist slim">${p.tickets.map(id => `<button data-r="${id}">${TIC(id)}</button>`).join('')}</div><button class="btn wide" data-r="">新しいきっぷをあきらめる</button>`, { close: false }) }; }
@@ -218,14 +251,18 @@ export class Stage {
   tapNode(i) {
     if (this.pickCb) { if (this.pickCb(i)) return; }
     const n = NODES[i]; if (n.town < 0 || !this.s) return; se('tap'); const s = this.s, T = TOWNS[n.town], o = townOwner(s, n.town);
-    sheet(`<div class="town"><span>${mark(T.mark)}</span><div><small>${T.pref}・${REGIONS[T.region].name}</small><h2>${T.name}</h2></div></div>${o >= 0 ? `<p class="mt"><b>${esc(s.players[o].name)}社長</b>が町おこし中（収益2倍）</p>` : ''}<div class="shops">${T.shops.map(x => `<div class="shop ${s.own[x] >= 0 ? 'own' : ''}" style="--c:${s.own[x] >= 0 ? SEAT_COLORS[s.own[x]] : 'transparent'}"><div><b>${SHOPS[x].name}</b><small>${s.own[x] >= 0 ? esc(s.players[s.own[x]].name) + '社長 ' + LV_NAME[s.lv[x]] : '空き'}・収益 年${yen(shopIncome(s, x))}</small></div><em>${yen(shopValue(s, x))}</em></div>`).join('')}</div>`);
+    sheet(`<div class="town"><span>${mark(T.mark)}</span><div><small>${T.pref}・${REGIONS[T.region].name}</small><h2>${T.name}</h2></div></div>${o >= 0 ? `<p class="mt"><b>${esc(s.players[o].name)}社長</b>が町おこし中（収益2倍）</p>` : ''}<div class="shops">${T.shops.map(x => `<div class="shop ${s.own[x] >= 0 ? 'own' : ''}" style="--c:${s.own[x] >= 0 ? SEAT_COLORS[s.own[x]] : 'transparent'}"><div><b>${kd(s, x)}${SHOPS[x].name}</b><small>${s.own[x] >= 0 ? esc(s.players[s.own[x]].name) + '社長 ' + LV_NAME[s.lv[x]] : '空き'}・収益 年${yen(shopIncome(s, x))}</small></div><em>${yen(shopValue(s, x))}</em></div>`).join('')}</div>`);
   }
   async company(pi) {
     const s = this.s; for (;;) {
       const p = s.players[pi], own = shopsOf(s, pi), by = {}; own.forEach(i => (by[SHOPS[i].town] ||= []).push(i));
-      const r = await sheet(`<div class="tabs">${s.players.map(q => `<button data-r="p${q.i}" class="${q.i === pi ? 'on' : ''}" style="--c:${SEAT_COLORS[q.i]}">${face(q.ch, q.i)}</button>`).join('')}</div><h2 class="hd">${esc(p.name)}商会<small>${ranking(s).indexOf(pi) + 1}位</small></h2><div class="facts"><div><small>総資産</small><b>${yen(assetsOf(s, pi))}</b></div><div><small>持っている現金</small><b>${yen(p.cash)}</b></div><div><small>お店の収益（1年）</small><b>${yen(incomeOf(s, pi))}</b></div><div><small>お祭り一番乗り</small><b>${p.arrive}回</b></div></div><button class="btn wide" data-r="st">スタンプ帳を見る（${p.stamps.length}か所）</button><h3>きっぷ</h3><div class="tics">${p.tickets.map(TIC).join('') || '<p class="mt">なし</p>'}</div><h3>お店 ${own.length}軒</h3><div class="owned">${Object.entries(by).map(([t, a]) => `<div><b>${TOWNS[t].name}${townOwner(s, +t) === pi ? '<i>町おこし</i>' : ''}</b>${a.map(i => `<p>${SHOPS[i].name}${s.lv[i] ? `（${LV_NAME[s.lv[i]]}）` : ''}<em>${yen(shopIncome(s, i))}</em></p>`).join('')}</div>`).join('') || '<p class="mt">まだお店を持っていない</p>'}</div>`, { cls: 'full' });
+      const r = await sheet(`<div class="tabs">${s.players.map(q => `<button data-r="p${q.i}" class="${q.i === pi ? 'on' : ''}" style="--c:${SEAT_COLORS[q.i]}">${face(q.ch, q.i)}</button>`).join('')}</div><h2 class="hd">${esc(p.name)}商会<small>${ranking(s).indexOf(pi) + 1}位</small></h2><div class="facts"><div><small>総資産</small><b>${yen(assetsOf(s, pi))}</b></div><div><small>持っている現金</small><b>${yen(p.cash)}</b></div><div><small>お店の収益（1年）</small><b>${yen(incomeOf(s, pi))}</b></div><div><small>お祭り一番乗り</small><b>${p.arrive}回</b></div></div>${this.deep(s, pi)}<button class="btn wide" data-r="st">スタンプ帳を見る（${p.stamps.length}か所）</button><h3>きっぷ</h3><div class="tics">${p.tickets.map(TIC).join('') || '<p class="mt">なし</p>'}</div><h3>お店 ${own.length}軒</h3><div class="owned">${Object.entries(by).map(([t, a]) => `<div><b>${TOWNS[t].name}${townOwner(s, +t) === pi ? '<i>町おこし</i>' : ''}</b>${a.map(i => `<p><span>${kd(s, i)}${SHOPS[i].name}${s.lv[i] ? `（${LV_NAME[s.lv[i]]}）` : ''}</span><em>${yen(shopIncome(s, i))}</em></p>`).join('')}</div>`).join('') || '<p class="mt">まだお店を持っていない</p>'}</div>`, { cls: 'full' });
       if (r == null) return; if (r === 'st') await this.stamps(pi, s); else pi = +r[1];
     }
+  }
+  deep(s, pi) { // 得意わざ・あと少しの目標・のれん会
+    const k = skillOf(s, pi), g = goals(s, pi);
+    return `${k ? `<p class="skl"><b>得意わざ「${k.name}」</b>${k.text}</p>` : ''}${g.length ? `<h3>あと少しで達成</h3><ul class="gl">${g.map(x => `<li>${esc(x.text)}</li>`).join('')}</ul>` : ''}${s.cfg.combo ? `<h3>のれん会<small>同じ業種を集めると収益アップ</small></h3><div class="cmb">${comboOf(s, pi).map(c => `<div class="${c.step ? 'on' : ''}"><i class="kd k-${c.kind}">${KINDS[c.kind].icon}</i><b>${KINDS[c.kind].name}</b><small>${c.n}軒${c.step ? ` ＋${pct(c.rate)}` : ''}${c.next ? `<br>あと${c.next - c.n}軒で${c.step ? 'さらに' : ''}アップ` : '<br>最高！'}</small></div>`).join('')}</div>` : ''}`;
   }
   stamps(pi, s = this.s) {
     const p = s.players[pi], has = t => p.stamps.includes(t.i), g = r => TOWNS.filter(t => t.region === r && inPlay(s, t.i)), n = TOWNS.filter(t => t.region === 'islands' && has(t)).length;
@@ -233,11 +270,19 @@ export class Stage {
   }
 }
 
+const GUIDE = {
+  main: s => ['まずはサイコロ！', `赤い「サイコロ」を押すと列車が進みます。めざすのは、お祭りの町 <b>${TOWNS[s.fest].name}</b>。「きっぷ」を使うと、もっと速く進めることも。`],
+  move: () => ['行き先をえらぼう', '光っている駅のどれかへ進めます。迷ったら、<b>「おすすめ」のまま「ここへ行く」</b>で大丈夫。慣れたら、お店やきっぷも狙ってみましょう。'],
+  shop: s => ['お店を買おう', `お店は毎年3月の終わりにお金を生みます。同じ町をぜんぶ集めると<b>収益2倍</b>${s.cfg.combo ? '、同じ業種を全国で集めても<b>収益アップ</b>' : ''}。現金は少し残しておくと安心です。`],
+};
 export const HELP = `<h2 class="hd">あそびかた</h2><div class="help">
 <h3>めざすもの</h3><p>動物の社長になって列車で全国をめぐり、お店を集めて、決められた年数のあとに<b>いちばんのお金持ち会社</b>になれば優勝！</p>
 <h3>自分の番にすること</h3><ol><li>使いたければ「きっぷ」を1枚使う</li><li>サイコロをふる</li><li>光っている駅から行き先をえらぶ</li><li>止まった駅でお買い物やできごと</li></ol>
+<p>迷ったら「おすすめ」のままでOK。「つぎの目標」を押すと、その町が地図に出る。</p>
 <h3>お祭りの町</h3><p>屋台が立っている町へ一番乗りすると、大きなごほうび。目がぴったりでなくても、通りかかれば到着！</p>
 <h3>駅のしるし</h3>${Object.entries(SPACE).filter(([k]) => k !== 'town').map(([k, v]) => `<div class="hk"><span>${nodeIcon(k)}</span><p><b>${v.name}</b>${{ gain: 'お金が増える。秋はとくに多い', loss: 'お金が減る。冬はとくに多い', ticket: 'きっぷを3枚から1枚えらべる', onsen: 'ビュー太を追いはらえる', event: 'なにが起きるかわからない' }[k]}</p></div>`).join('')}
 <h3>台風小僧ビュー太</h3><div class="hk"><span>${typhoon(1)}</span><p><b>現金のにおいが大好き！</b>いちばん現金を持っている社長に近づき、くっつくと毎回いたずらする。お店を買って現金を減らす、湯けむり駅に止まる、だれかとすれちがってうつす、の3つで身を守ろう</p></div>
 <h3>町おこし</h3><p>町のお店をぜんぶ集めると収益が2倍。もう一度止まれば増築もできる。収益は<b>毎年3月の終わり</b>に入る。</p>
+<h3>のれん会</h3><p>お店には業種がある（${Object.values(KINDS).map(k => k.icon + '＝' + k.name).join('、')}）。同じ業種を全国で集めると、その業種のお店ぜんぶの収益が上がる。ひとつの町を集めるか、業種をそろえるか、作戦のたてどころ！</p>
+<h3>社長の得意わざ</h3>${CHARS.map((c, i) => `<div class="hk"><span>${face(i, i % 4)}</span><p><b>${c.name}「${c.skill.name}」</b>${c.skill.text}</p></div>`).join('')}
 <h3>駅スタンプ</h3><p>はじめての町ではスタンプがもらえる。47都道府県・離島・地方めぐりを達成するとお祝い金！</p><h3>このゲームについて</h3><p class="mt">キャラクター・地図・音楽・ルールは、このゲームのために作ったオリジナルです。登場するお店やできごとは架空のものです。<br>使っている部品: three.js、PeerJS（どちらもMITライセンス）</p></div>`;

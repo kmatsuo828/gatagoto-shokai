@@ -9,11 +9,17 @@
 - iPhone / iPad は Safari で開き、共有ボタン →「ホーム画面に追加」。一度開けば電波がなくても遊べます（通信対戦をのぞく）。
 - 目安: iOS / iPadOS 16.4 以降、Android 7 以降（Android System WebView は新しいもの）。
 
+## 作戦ルール（はじめる画面で あり／なし を選べます）
+- **社長の得意わざ**: 8人それぞれに、値引き・賞金アップ・海の近道などの強みがあります。
+- **のれん会**: 同じ業種のお店を全国で3・6・10軒集めると、その業種の収益が15・30・50%上がります。
+- 迷ったら「おすすめ」のまま進めば大丈夫。CPの強さは席ごとに3段階から選べます。
+
 ## 中身
 `web/` がゲーム本体（ビルド不要）、`android/` がAPK、`test/` が自動検査です。
 
 ```
 node test/sim.mjs 100 3 0   # CPどうしの自動対戦でルールとバランスを検査
+node --test test/review.mjs test/features.mjs  # 見つかった不具合の再発検査
 node tools/make-sw.mjs      # 公開前: オフライン用の sw.js を更新
 node android/build.mjs      # APKを作る（JDK 17 と Android build-tools が必要）
 ```

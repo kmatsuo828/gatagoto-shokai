@@ -3,7 +3,7 @@ import {serve,browser,sleep} from './cdp.mjs';import fs from 'node:fs';
 const [,,W=390,H=844,out='play',years=1,limit=420]=process.argv;
 const s=await serve(),b=await browser();const p=await b.page(s.url+'/web/index.html#hq',{w:+W,h:+H,dpr:1});await sleep(1500);
 await p.ev(`localStorage.setItem('gatagoto.conf',JSON.stringify({bgm:0,se:0,speed:3}))`);await p.c('Page.reload');await sleep(2000);
-await p.ev(`(()=>{const {start,newState,opt}=window.__gtg;opt.speed=3;const st=newState({years:${years},world:true,typhoon:true,seed:77,players:[{name:'こむぎ',ch:0,kind:'human'},{name:'みける',ch:5,kind:'cpu',lv:2},{name:'あまね',ch:4,kind:'cpu',lv:3},{name:'ぽんぞう',ch:1,kind:'cpu',lv:1}]});st.players[0].tickets=['dice2','exact','ramune'];start(st);
+await p.ev(`(()=>{const {start,newState,opt}=window.__gtg;opt.speed=3;const st=newState({years:${years},world:true,typhoon:true,skill:true,combo:true,seed:77,players:[{name:'こむぎ',ch:0,kind:'human'},{name:'みける',ch:5,kind:'cpu',lv:2},{name:'あまね',ch:4,kind:'cpu',lv:3},{name:'ぽんぞう',ch:1,kind:'cpu',lv:1}]});st.players[0].tickets=['dice2','exact','ramune'];start(st);
  let n=0;window.__auto=setInterval(()=>{ if(window.__hold)return; const q=x=>[...document.querySelectorAll(x)].filter(e=>e.getClientRects().length); const m=q('.mask:not(.out)').at(-1);
   if(m){ if(m.age===undefined)m.age=0; if(++m.age<4)return; const all=m.querySelector('[data-a=all]'); if(all&&!m.did){m.did=1;all.click();return} const ok=m.querySelector('.ok')||m.querySelector('[data-r]:not([data-r=""]):not([disabled])')||m.querySelector('[data-r]'); ok&&ok.click(); return }
   const go=document.querySelector('#go'); if(!go.hidden){const g=go.querySelector('button');if(g){if(++n%4===0)g.click()}return}

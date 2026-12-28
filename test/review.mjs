@@ -108,7 +108,7 @@ test('通信の次のイベントで、地図が新しい所有者を参照す�
 });
 test('代打に渡すとサイコロ・きっぷの入力待ちを解除する', async t => {
   const btn = () => ({ classList: { add() {}, remove() {}, toggle() {} } });
-  const els = { '#btnDice': btn(), '#btnTic': btn(), '#acts': btn(), '#hint': {}, '#go': {} };
+  const els = { '#btnDice': btn(), '#btnTic': btn(), '#acts': btn(), '#hint': {}, '#go': {}, '#tips': {} };
   globalThis.document = { addEventListener() {}, querySelectorAll: () => [], querySelector: k => els[k] };
   t.after(() => { delete globalThis.document; });
   const { Stage } = await import('../web/js/ui.js');
@@ -171,4 +171,26 @@ test('1台2人での代打切替とセーブ再開で、同じ操作なら最終
   assert.equal(people.size, 2); assert.equal(count, 48);
   const copy = JSON.parse(saved); const resumed = await new Game(copy, { emit() {}, ask: () => 'AUTO' }).run();
   assert.deepEqual(resumed,res); assert.deepEqual(copy,s);
+});
+
+test('手引き・交代画面の途中で打ち切ると、古い操作ボタンを出さない', async t => {
+  const btn = () => ({ classList: { add() {}, remove() {}, toggle() {} } });
+  const els = { '#btnDice': btn(), '#btnTic': btn(), '#acts': btn(), '#hint': {}, '#go': {}, '#tips': {} };
+  globalThis.document = { addEventListener() {}, querySelectorAll: () => [], querySelector: k => els[k] };
+  t.after(() => { delete globalThis.document; });
+  const { Stage } = await import('../web/js/ui.js');
+  const stage = new Stage({ lookNode() {} }); stage.hud = () => {};
+  let close, shown = 0; stage.guide = () => new Promise(r => close = r); stage.ask_main = () => { shown++; return new Promise(() => {}); };
+  const p = stage.ask(0, { k: 'main' }, state()); await Promise.resolve(); stage.stopAsk(); close();
+  assert.equal(await p, 'AUTO'); await new Promise(r => setTimeout(r, 5)); assert.equal(shown, 0);
+});
+
+test('終えたゲームの演出の残りは、次のゲームの画面を上書きしない', async t => {
+  const el = () => ({ dataset: {}, style: {}, classList: { add() {}, remove() {}, toggle() {} }, append() {} });
+  const els = {}; globalThis.document = { body: el(), addEventListener() {}, querySelectorAll: () => [], querySelector: k => els[k] ||= el(), createElement: () => el() };
+  t.after(() => { delete globalThis.document; });
+  const { Stage } = await import('../web/js/ui.js');
+  const stage = new Stage({}), old = state(), now = state();
+  stage.hud(old); assert.equal(stage.s, old); stage.end(old); stage.hud(now);
+  stage.hud(old); assert.equal(stage.s, now); await stage.play({ t: 'month' }, old); assert.equal(stage.s, now);
 });
