@@ -94,6 +94,7 @@ export class Stage {
   async play(e, s) {
     const M = this.map, pl = e.p != null ? s.players[e.p] : null; const T = i => TOWNS[i];
     const fresh = !this.s || e.t === 'resume' || e.t === 'start'; this.s = s;
+    if (!fresh) M.s = s; // 通信では毎回別の状態が届く。移動中の座標は保つ
     if (fresh) { M.sync(s); M.lookNode(s.players[s.pi].pos, undefined, true); }
     switch (e.t) {
       case 'start': this.hud(s); bgm('s0'); se('whistle'); await pop(`<div class="open"><h1>しゅっぱつ進行！</h1><p>${T(e.town).name}駅から、${s.cfg.years}年間の旅がはじまる</p><div class="faces">${s.players.map(p => `<span>${face(p.ch, p.i, 'happy')}<small>${esc(p.name)}</small></span>`).join('')}</div></div>`, { time: 3200 }); break;
@@ -118,7 +119,7 @@ export class Stage {
       case 'msg': this.hud(s); se(e.tone === 'bad' ? 'lose' : 'ticket'); await card(s, e); break;
       case 'happen': this.hud(s); se(e.tone === 'bad' ? 'lose' : 'turn'); await card(s, { ...e, icon: '？', time: readTime(e.text) + 300 }); break;
       case 'stamp': this.hud(s); se('stamp'); await pop(`<div class="stamp"><div>${mark(T(e.town).mark)}<b>${T(e.town).name}</b><small>${T(e.town).pref}</small></div><p>駅スタンプ！ ＋${yen(e.v)}</p></div>`, { time: 950 }); break;
-      case 'stampBonus': this.hud(s); se('fanfare'); burst(3, 'conf'); await pop(`<div class="gold"><small>${esc(pl.name)}社長</small><h1>${e.title}</h1><p class="pz">お祝い金<b>${yen(e.v)}</b></p><p>「${TICKETS[e.ticket].name}」ももらった！</p></div>`, { time: 2800 }); break;
+      case 'stampBonus': this.hud(s); se('fanfare'); burst(3, 'conf'); await pop(`<div class="gold"><small>${esc(pl.name)}社長</small><h1>${e.title}</h1><p class="pz">お祝い金<b>${yen(e.v)}</b></p><p>${e.gift ?? TICKETS[e.ticket].name}！</p></div>`, { time: 2800 }); break;
       case 'gotTicket': this.hud(s); se('ticket'); if (!this.mine(e.p)) await pop(`<div class="use"><small>${esc(pl.name)}社長が手に入れた</small>${TIC(e.id)}</div>`, { time: 900 }); break;
       case 'arrive': {
         this.hud(s); bgm('fest'); se('fanfare'); burst(7);
@@ -132,7 +133,7 @@ export class Stage {
       case 'typhoonGrow': this.hud(s); se('wind'); M.shake = 1; if (e.lv === 3) bgm('wind'); await pop(`<div class="grow">${typhoon(e.lv)}<h1>${e.lv === 3 ? '大嵐ビュー太になった！' : '突風ビュー太に育った！'}</h1><p>${e.lv === 3 ? '早く温泉（湯けむり駅）へ！ それとも、だれかとすれちがう？' : 'いたずらが、ちょっと強くなった…'}</p></div>`, { time: 2300 }); break;
       case 'typhoonOff': M.syncTy(s); this.hud(s); se('warp'); bgm('s' + seasonOf(s.month)); await card(s, { text: e.text, art: typhoon(1), tone: 'good' }); break;
       case 'typhoonMove': { M.ty.show = true; const n = NODES[e.path[0]]; M.ty.x = n.x; M.ty.y = n.y; M.lookNode(e.path.at(-1)); se('wind'); await sleep(ms(250)); await M.tyMove(e.path, ms(330)); await pop(`<div class="small">${typhoon(s.ty.lv)}<p>ビュー太が <b>${esc(s.players[e.target].name)}社長</b> の現金のにおいに寄ってきた…</p></div>`, { time: 1000 }); break; }
-      case 'news': this.hud(s); se('month'); await pop(`<div class="news"><h2>列島しんぶん</h2><p>${esc(e.text)}</p>${e.gains?.some(v => v) ? `<ul>${s.players.map(p => e.gains[p.i] ? `<li>${face(p.ch, p.i, 'happy')}<b>＋${yen(e.gains[p.i])}</b></li>` : '').join('')}</ul>` : ''}${e.ids ? `<ul>${s.players.map(p => `<li>${face(p.ch, p.i, 'happy')}<b>${TICKETS[e.ids[p.i]].name}</b></li>`).join('')}</ul>` : ''}</div>`, { time: 2500 }); break;
+      case 'news': this.hud(s); se('month'); await pop(`<div class="news"><h2>列島しんぶん</h2><p>${esc(e.text)}</p>${e.gains?.some(v => v) ? `<ul>${s.players.map(p => e.gains[p.i] ? `<li>${face(p.ch, p.i, 'happy')}<b>＋${yen(e.gains[p.i])}</b></li>` : '').join('')}</ul>` : ''}${e.ids ? `<ul>${s.players.map(p => `<li>${face(p.ch, p.i, 'happy')}<b>${e.gifts?.[p.i] ?? TICKETS[e.ids[p.i]].name}</b></li>`).join('')}</ul>` : ''}</div>`, { time: 2500 }); break;
       case 'settle': this.hud(s); bgm('title'); await this.settle(e, s); break;
       case 'final': bgm('fest'); await this.final(e.res, s); break;
     }
@@ -159,6 +160,11 @@ export class Stage {
     this.s = s; this.hud(s); this.stopAsk?.();
     const quit = new Promise(r => this.stopAsk = () => { closeSheets(); r('AUTO'); });
     const a = await Promise.race([this['ask_' + req.k](s.players[pi], req, s), quit]);
+    this.stopAsk = null;
+    if (req.k === 'main') {
+      $('#btnDice').onclick = $('#btnTic').onclick = null;
+      $('#btnDice').classList.remove('pulse');
+    }
     this.bar(false); this.map.hi = null; this.map.sel = -1; this.pickCb = null; $('#go').hidden = true; return a;
   }
   ask_main(p, req, s) {
