@@ -181,7 +181,8 @@ async function menu() {
 }
 const click = (id, f) => $(id).addEventListener('click', () => { unlock(); se('tap'); f(); });
 click('#new', setup); click('#cont', resume); click('#online', online); click('#how', () => sheet(HELP, { cls: 'full' })); click('#conf', settings); click('#btnMenu', menu);
-click('#btnMap', () => { map.free ? back() : (map.overview(stage.s.cfg.world), $('#btnBack').hidden = false); }); click('#btnCo', () => { const s = stage.s; stage.company(stage.mine(s.pi) ? s.pi : (s.players.find(p => stage.local?.(p.i)) || s.players[s.pi]).i); });
+  map.avoid = () => { const b = $('#btnBack'); if (b.hidden) return []; const r = b.getBoundingClientRect(); return [{ x: r.x + r.width / 2, y: r.y + r.height / 2, w: r.width + 6, h: r.height + 6 }]; };
+  click('#btnMap', () => { map.free ? back() : (map.overview(stage.s.cfg.world), $('#btnBack').hidden = false); }); click('#btnCo', () => { const s = stage.s; stage.company(stage.mine(s.pi) ? s.pi : (s.players.find(p => stage.local?.(p.i)) || s.players[s.pi]).i); });
 const back = () => { const s = stage.s; map.hi ? map.frame([s.players[s.pi].pos, ...map.hi.keys()]) : map.lookNode(s.players[s.pi].pos); $('#btnBack').hidden = true; }; click('#btnBack', back); click('#festbar', () => { if (stage.s) { map.lookNode(stage.s.fest); map.free = false; $('#btnBack').hidden = false; } });
 $('#rank').addEventListener('click', e => { const b = e.target.closest('[data-p]'); if (b) { se('tap'); stage.company(+b.dataset.p); } });
 addEventListener('keydown', e => { if (e.target.matches('input')) return; if (e.key === 'Escape') window.gameBack(); if ((e.key === ' ' || e.key === 'Enter') && !document.querySelector('.mask') && e.target === document.body) { const p = document.querySelector('.pop'); p ? p.done?.() : $('#btnDice').onclick?.(); } });

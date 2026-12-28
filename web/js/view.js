@@ -1,7 +1,7 @@
 // 地図をえがく（canvas）。指で動かす・つまんで拡大・駅をタップ
 import { TOWNS, SEAT_COLORS } from './data.js';
 import { NODES, EDGES, LANDS, WORLD } from './geo.js';
-import { token, typhoon, mark, nodeIcon, DECO, FEST, sprite } from './art.js';
+import { face, token, typhoon, mark, nodeIcon, DECO, FEST, sprite } from './art.js';
 import { townOwner, seasonOf } from './engine.js';
 
 const FONT = '"Hiragino Maru Gothic ProN","BIZ UDPGothic","Noto Sans CJK JP","Noto Sans JP",sans-serif';
@@ -142,8 +142,8 @@ export class MapView {
     for (const e of EDGES) { if (e.abroad && !W) continue; const a = NODES[e.a], b = NODES[e.b]; if (Math.max(a.x, b.x) < x0 || Math.min(a.x, b.x) > x1 || Math.max(a.y, b.y) < y0 || Math.min(a.y, b.y) > y1) continue; const p = e.sea ? seas : rails; p.moveTo(a.x, a.y); p.lineTo(b.x, b.y); }
     const u = lod ? .35 / Math.max(z, .1) : 1; g.lineCap = 'butt'; g.strokeStyle = INK; g.lineWidth = 13 * u; g.stroke(rails); g.strokeStyle = '#fff'; g.lineWidth = 7.5 * u; g.setLineDash([15 * u, 13 * u]); g.stroke(rails); g.lineCap = 'round'; g.lineWidth = 6 * u; g.setLineDash([.1, 16 * u]); g.stroke(seas); g.setLineDash([]);
     if (lod) this.drawFar(g, z, vis, W); else this.drawNodes(g, t, vis, W);
-    this.drawHi(g, t, z); this.drawTokens(g, t, z, lod);
-    g.setTransform(d, 0, 0, d, 0, 0); this.drawArrow(g, t); if (!lod) this.weather(g, dt, t);
+    this.drawHi(g, t, z); this.drawTokens(g, t, z, lod); this.layPins(z);
+    g.setTransform(d, 0, 0, d, 0, 0); this.drawArrow(g, t); this.drawPins(g, t); if (!lod) this.weather(g, dt, t);
   }
   drawFar(g, z, vis, W) {
     const k = 1 / z; for (const n of NODES) if (n.town >= 0 && (W || !n.abroad) && vis(n.x, n.y)) { const o = townOwner(this.s, n.town); g.beginPath(); g.arc(n.x, n.y, 4.5 * k, 0, 7); g.fillStyle = o >= 0 ? SEAT_COLORS[o] : '#fff'; g.fill(); g.lineWidth = 1.8 * k; g.strokeStyle = INK; g.stroke(); }
@@ -187,6 +187,27 @@ export class MapView {
       if (s.ty.on === i) this.drawTy(g, t, x + 34 * k, y - 48 * k, 62 * k);
       if (i === s.pi && !lod) { const by = y - 62 - Math.abs(Math.sin(t * 4)) * 8 - (s.ty.on === i ? 14 : 0); g.fillStyle = INK; g.beginPath(); g.moveTo(x - 15, by - 13); g.lineTo(x + 15, by - 13); g.lineTo(x, by + 9); g.fill(); g.fillStyle = SEAT_COLORS[i]; g.beginPath(); g.moveTo(x - 9, by - 10); g.lineTo(x + 9, by - 10); g.lineTo(x, by + 3); g.fill(); }
     }
+  }
+  // 縮尺が小さいとき: 社長の顔と名前の目印。重なったら横や上へよけ、線で本当の場所を指す
+  layPins(z) {
+    const s = this.s; if (!s || this.demo || z >= (this.hi ? .3 : .5)) return this.pins = [];
+    const L = this.inset.l + 6, R = this.w - this.inset.r - 6, U = this.inset.t + 6, B = this.h - this.inset.b - 6;
+    const a = s.players.map((p, i) => { const T = this.tok[i], [ax, ay] = this.toScreen(T.x, T.y), me = i === s.pi, r = me ? 25 : 19, f = me ? 12.5 : 11; this.g.font = `800 ${f}px ${FONT}`; const w = Math.max(r * 2, this.g.measureText(p.name).width + 12) + 5, h = r * 2 + 15; return { i, me, r, f, w, h, ax, ay, name: p.name, ch: p.ch }; }).filter(q => q.ax > -20 && q.ax < this.w + 20 && q.ay > -20 && q.ay < this.h + 20);
+    // 近くの人どうしは1列にまとめて上（上がせまければ下）に並べる。左右の順は実際の場所と同じ
+    const gs = [], no = this.avoid?.() || []; for (const q of a) { const near = gs.filter(l => l.some(o => Math.abs(o.ax - q.ax) < 52 && Math.abs(o.ay - q.ay) < 62)); gs.push([...near.flat(), q]); for (const l of near) gs.splice(gs.indexOf(l), 1); }
+    for (const l of gs) { l.sort((p, q) => p.ax - q.ax || p.i - q.i); const W = l.reduce((n, q) => n + q.w, 0), h = Math.max(...l.map(q => q.h)), top = Math.min(...l.map(q => q.ay)); let x = Math.max(L, Math.min(R - W, l.reduce((n, q) => n + q.ax, 0) / l.length - W / 2)); const up = top - h - 14 >= U && !no.some(o => o.x - o.w / 2 < x + W && o.x + o.w / 2 > x && o.y - o.h / 2 < top - 14 && o.y + o.h / 2 > top - h - 14); for (const q of l) { q.x = x + q.w / 2; q.y = up ? top - q.h / 2 - 14 : Math.max(...l.map(q => q.ay)) + q.h / 2 + 14; x += q.w; } }
+    const fix = [...a.map(q => ({ x: q.ax, y: q.ay, w: 16, h: 16 })), ...no];
+    for (let n = 0; n < 40; n++) { let hit = false;
+      for (let i = 0; i < a.length; i++) for (let j = i + 1; j < a.length; j++) { const p = a[i], q = a[j], dx = q.x - p.x, dy = q.y - p.y, ox = (p.w + q.w) / 2 - Math.abs(dx), oy = (p.h + q.h) / 2 - Math.abs(dy); if (ox <= .5 || oy <= .5) continue; hit = true; if (ox < oy) { const v = (dx < 0 ? -1 : 1) * ox / 2; p.x -= v; q.x += v; } else { const v = (dy < 0 ? -1 : 1) * oy / 2; p.y -= v; q.y += v; } }
+      for (const q of a) for (const o of fix) { const dx = q.x - o.x, dy = q.y - o.y, ox = (q.w + o.w) / 2 - Math.abs(dx), oy = (q.h + o.h) / 2 - Math.abs(dy); if (ox <= .5 || oy <= .5) continue; hit = true; if (ox < oy) q.x += (dx < 0 ? -1 : 1) * ox; else q.y += (dy < 0 ? -1 : 1) * oy; }
+      for (const q of a) { q.x = Math.max(L + q.w / 2, Math.min(R - q.w / 2, q.x)); q.y = Math.max(U + q.h / 2, Math.min(B - q.h / 2, q.y)); } if (!hit) break; }
+    return this.pins = a.sort((p, q) => p.me - q.me || p.y - q.y);
+  }
+  drawPins(g, t) {
+    const a = this.pins || []; g.lineCap = 'round';
+    for (const q of a) { const c = SEAT_COLORS[q.i]; for (const [w, k] of [[7, INK], [3.5, c]]) { g.strokeStyle = k; g.lineWidth = w; g.beginPath(); g.moveTo(q.x, q.y); g.lineTo(q.ax, q.ay); g.stroke(); } if (q.me) { const u = t * .9 % 1; g.globalAlpha = 1 - u; g.strokeStyle = '#fff'; g.lineWidth = 3; g.beginPath(); g.arc(q.ax, q.ay, 7 + u * 20, 0, 7); g.stroke(); g.globalAlpha = 1; } for (const [r, k] of [[8, INK], [6, '#fff'], [4, c]]) { g.fillStyle = k; g.beginPath(); g.arc(q.ax, q.ay, r, 0, 7); g.fill(); } }
+    g.textAlign = 'center'; for (const q of a) { const c = SEAT_COLORS[q.i], y = q.y - 7 - (q.me ? Math.abs(Math.sin(t * 3)) * 3 : 0), r = q.r; for (const [k, v] of [[r + 1.5, INK], [r - .5, q.me ? '#ffe14a' : c], [r - 3.5, '#fff']]) { g.fillStyle = v; g.beginPath(); g.arc(q.x, y, k, 0, 7); g.fill(); } const z = r * 1.72; g.drawImage(this.spr(`f${q.ch}${q.i}`, () => face(q.ch, q.i), 144), q.x - z / 2, y - z / 2, z, z);
+      g.font = `800 ${q.f}px ${FONT}`; const w = q.w - 5, h = q.f + 5, by = y + r - 4; g.fillStyle = INK; g.beginPath(); g.roundRect(q.x - w / 2 - 1.5, by - 1.5, w + 3, h + 3, 9); g.fill(); g.fillStyle = c; g.beginPath(); g.roundRect(q.x - w / 2, by, w, h, 8); g.fill(); g.fillStyle = '#fff'; g.fillText(q.name, q.x, by + q.f + .5); }
   }
   drawTy(g, t, x, y, sz) { const lv = this.s.ty.lv, k = sz * (1 + (lv - 1) * .22); g.save(); g.translate(x + Math.sin(t * 2.3) * 6, y + Math.sin(t * 3.1) * 5); g.rotate(Math.sin(t * 5) * .1); g.drawImage(this.spr('ty' + lv, () => typhoon(lv), 240, 244), -k / 2, -k / 2, k, k); g.restore(); }
   drawArrow(g, t) {
