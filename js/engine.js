@@ -3,7 +3,7 @@ import { CHARS, KINDS, TOWNS, SHOPS, REGIONS, OVERSEAS, PREFS, TICKETS, MAX_TICK
 import { NODES, distFrom, reach, nextOf } from './geo.js';
 import { cpuAnswer } from './ai.js';
 
-export const SAVE_VERSION = 1;
+export const SAVE_VERSION = 1, MAX_YEARS = 999;
 const ticketCash = id => Math.round(TICKETS[id].price / 2);
 export const LV_MULT = [1, 1.7, 2.6];
 export const LV_NAME = ['', '増築', '大繁盛'];
@@ -118,7 +118,8 @@ export class Game {
   async run() {
     try {
       const s = this.s;
-      if (s.fest < 0) {
+      if (s.over) { if (!await this.askExtend()) return this.result(); } // 最後まで遊んだ記録を「つづきから」で開いた
+      else if (s.fest < 0) {
         const from = this.pick(['東京', '名古屋', '大阪', '福岡', '仙台']), start = TOWNS.findIndex(t => t.name === from);
         s.players.forEach(p => { p.pos = start; });
         if (s.cfg.typhoon) s.ty.pos = this.farNode(start, 12);
@@ -127,13 +128,14 @@ export class Game {
         await this.emit('fest', { town: s.fest, prize: this.prize() });
         await this.emit('month', { first: true });
       } else await this.emit('resume');
-      while (!s.over) {
-        this.io.save?.(s);
-        await this.turn();
-        s.pi++;
-        if (s.pi >= s.players.length) { s.pi = 0; await this.monthEnd(); }
-      }
-      this.io.save?.(null);
+      do {
+        while (!s.over) {
+          this.io.save?.(s);
+          await this.turn();
+          s.pi++;
+          if (s.pi >= s.players.length) { s.pi = 0; await this.monthEnd(); }
+        }
+      } while (await this.askExtend()); // 終わっても記録は消さない。あとからでも延長できる
       return this.result();
     } catch (e) { if (e.message !== 'STOP') throw e; }
   }
@@ -432,9 +434,27 @@ export class Game {
     const s = this.s;
     if (s.month === 11) {
       await this.settlement();
-      if (s.year >= s.cfg.years) { s.over = true; await this.emit('final', { res: this.result() }); return; }
+      if (s.year >= s.cfg.years) { s.over = true; this.io.save?.(s); await this.emit('final', { res: this.result() }); return; }
       s.month = 0; s.year++;
     } else s.month++;
+    await this.monthStart();
+  }
+
+  // 最終結果のあと、年数をのばして続ける。発表した賞金は、ここで本当に会社のお金になる
+  async askExtend() {
+    const s = this.s, room = MAX_YEARS - s.cfg.years; if (room < 1 || !this.io.extend) return false;
+    const res = this.result(), n = await this.io.extend(res, s); this.live();
+    if (!Number.isInteger(n) || n < 1 || n > room) return false;
+    s.players.forEach((p, i) => { const v = res.total[i] - res.base[i]; p.cash += v; p.earned += v; });
+    s.cfg.years += n; s.over = false; s.pi = 0; s.month = 0; s.year++;
+    this.io.save?.(s);
+    await this.emit('extend', { n });
+    await this.monthStart();
+    return true;
+  }
+
+  async monthStart() {
+    const s = this.s;
     await this.emit('month', { yearTop: s.month === 0 });
     if (this.rand() < 0.3) await this.news();
     if (s.cfg.typhoon && s.ty.on < 0) await this.typhoonWalk();
