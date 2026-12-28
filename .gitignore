@@ -7,3 +7,4 @@ test/patch*.py
 node_modules/
 *.jks
 pass.txt
+.tools-path

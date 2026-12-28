@@ -1,7 +1,7 @@
 // APKを作る（Gradle不要）: node android/build.mjs
 // 必要な道具は環境変数で指定できる: JDK, BUILD_TOOLS, PLATFORM_JAR, KEY_DIR（gatagoto.jks と pass.txt を置く場所。無ければ新しく作る）
 import { execFileSync } from 'node:child_process'; import fs from 'node:fs'; import path from 'node:path'; import { randomBytes } from 'node:crypto';
-const R = path.resolve(import.meta.dirname, '..'), P = (...a) => path.join(R, ...a), dl = P('_tools/dl');
+const R = path.resolve(import.meta.dirname, '..'), P = (...a) => path.join(R, ...a), tp = P('.tools-path'), dl = path.join(fs.existsSync(tp) ? fs.readFileSync(tp, 'utf8').trim() : P('_tools'), 'dl'); // 道具の置き場所は .tools-path に書いて変えられる
 const JDK = process.env.JDK || path.join(dl, 'jdk/jdk-17.0.21.1+2'), BT = process.env.BUILD_TOOLS || path.join(dl, 'bt/android-15'), JAR = process.env.PLATFORM_JAR || path.join(dl, 'pf/android-35/android.jar'), KEY = process.env.KEY_DIR || P('_keys');
 const x = process.platform === 'win32' ? '.exe' : '', java = path.join(JDK, 'bin/java' + x), env = { ...process.env, JAVA_HOME: JDK }, run = (c, a, o = {}) => execFileSync(c, a, { stdio: ['ignore', 'pipe', 'inherit'], env, ...o }).toString();
 const B = P('android/build'); fs.rmSync(B, { recursive: true, force: true }); fs.mkdirSync(path.join(B, 'assets'), { recursive: true }); fs.mkdirSync(path.join(B, 'cls')); fs.mkdirSync(P('dist'), { recursive: true });
