@@ -11,7 +11,13 @@ const why = e => new Error(WHY[e?.type] || '通信できませんでした（' +
 
 const open = async id => {
   await load();
-  return new Promise((r, j) => { const p = id ? new window.Peer(id, { debug: 0 }) : new window.Peer({ debug: 0 }); const t = setTimeout(() => { p.destroy(); j(why({ type: 'server-error' })); }, 20000); p.once('open', () => { clearTimeout(t); r(p); }); p.once('error', e => { clearTimeout(t); p.destroy(); j(why(e)); }); });
+  return new Promise((r, j) => {
+    const p = id ? new window.Peer(id, { debug: 0 }) : new window.Peer({ debug: 0 });
+    const t = setTimeout(() => { p.destroy(); j(why({ type: 'server-error' })); }, 20000);
+    const fail = e => { clearTimeout(t); p.destroy(); j(why(e)); };
+    p.once('error', fail);
+    p.once('open', () => { clearTimeout(t); p.off('error', fail); r(p); });
+  });
 };
 const keep = (conn, dead) => { let seen = Date.now(); const t = setInterval(() => { if (Date.now() - seen > 25000) { conn.close(); fin(); } else if (conn.open) conn.send({ t: 'ping' }); }, 5000); let f = false; const fin = () => { if (f) return; f = true; clearInterval(t); dead(); }; conn.on('close', fin); conn.on('error', fin); conn.on('iceStateChanged', s => { if (s === 'failed') fin(); }); return () => { seen = Date.now(); }; };
 
@@ -32,12 +38,24 @@ export class Host {
         const back = this.seats.findIndex(s => s && s.token === token), to = back >= 0 ? back : this.playing ? -1 : [1, 2, 3].find(i => !this.seats[i]) ?? -1;
         if (to < 0) { c.send({ t: 'full', playing: !!this.playing }); return setTimeout(() => c.close(), 500); }
         seat = to; const old = this.seats[to]?.c; this.seats[to] = { ...(this.playing ? this.seats[to] : info), token, c }; if (old && old !== c) old.close(); this.onJoin?.(to, back >= 0);
-      } else if (m.t === 'ans' && seat >= 0) { const w = this.wait.get(m.id); if (w && w.seat === seat) { this.wait.delete(m.id); w.r(m.a && typeof m.a === 'object' ? m.a : {}); } }
+        // 旧回線の切断通知より早く復帰した場合も、開始通知の後に未回答の質問を届ける。
+        if (back >= 0) for (const w of this.wait.values()) if (w.seat === to && !this.send(w.message, to)) this.drop(to);
+      } else if (m.t === 'ans' && seat >= 0 && this.seats[seat]?.c === c) { const w = this.wait.get(m.id); if (w && w.seat === seat) { this.wait.delete(m.id); w.r(m.a && typeof m.a === 'object' ? m.a : {}); } }
     });
   }
   drop(seat) { for (const [id, w] of this.wait) if (w.seat === seat) { this.wait.delete(id); w.r('AUTO'); } }
-  send(m, seat) { this.seats.forEach((s, i) => { if (s?.c?.open && (seat == null || seat === i)) try { s.c.send(m); } catch { } }); }
-  ask(seat, req, s) { if (!this.seats[seat]?.c?.open) return Promise.resolve('AUTO'); const id = ++this.id; return new Promise(r => { this.wait.set(id, { seat, r }); this.send({ t: 'ask', id, pi: seat, req, s }); }); }
+  send(m, seat) {
+    let sent = false;
+    this.seats.forEach((s, i) => {
+      if (s?.c?.open && (seat == null || seat === i)) try { s.c.send(m); sent = true; } catch { }
+    });
+    return sent;
+  }
+  ask(seat, req, s) {
+    if (!this.seats[seat]?.c?.open) return Promise.resolve('AUTO');
+    const id = ++this.id, message = { t: 'ask', id, pi: s.pi, req, s };
+    return new Promise(r => { this.wait.set(id, { seat, r, message }); if (!this.send(message, seat)) this.drop(seat); });
+  }
   close() { this.closed = true; this.send({ t: 'bye' }); setTimeout(() => this.peer?.destroy(), 300); }
 }
 

@@ -147,18 +147,18 @@ async function joinForm(code = store.get('room', '')) {
 }
 function guestRun(g) {
   let lobby = null, q = [], run = false, you = -1, over = false;
-  const pump = async () => { if (run) return; run = true; try { while (q.length && guest === g) { const m = q.shift(), sp = opt.speed; if (q.length > 5) opt.speed = 6; try { if (m.t === 'ev') { await stage.play(m.e, m.s); if (m.e.t === 'final') { over = true; quit(); return; } } else { const a = await stage.ask(m.pi, m.req, m.s); if (guest === g) g.answer(m.id, a === 'AUTO' ? {} : a); } } finally { if (opt.speed === 6) opt.speed = sp; } } } catch (e) { console.error(e); } run = false; if (q.length) pump(); };
+  const pump = async () => { if (run) return; run = true; try { while (q.length && guest === g) { const m = q.shift(), sp = opt.speed; if (q.length > 5) opt.speed = 6; try { if (m.t === 'ev') { await stage.play(m.e, m.s); if (m.e.t === 'final') { if (guest === g) quit(); return; } } else { const a = await stage.ask(m.pi, m.req, m.s); if (guest === g) g.answer(m.id, a === 'AUTO' ? {} : a); } } finally { if (opt.speed === 6) opt.speed = sp; } } } catch (e) { console.error(e); } run = false; if (q.length && guest === g) pump(); };
   const show = f => { const html = `<div class="seats ro">${f.seats.map((s, i) => seatHtml({ ...s, k: s.k === 'human' ? 'net' : s.k }, i)).join('')}</div><p class="mt">${f.years | 0}年・${f.world ? '全国＋海外' : '全国47都道府県＋離島'}・ビュー太${f.typhoon ? 'あり' : 'なし'}</p><p class="mt"><b>部屋をつくった人が「しゅっぱつ」を押すと始まります</b></p>`; if (lobby) $('.bd', lobby).innerHTML = html; else sheet(`<h2 class="hd">部屋 ${esc(g.code)}</h2><div class="bd">${html}</div>`, { cls: 'full', on: { init: w => lobby = w } }).then(() => { lobby = null; if (you < 0 && guest === g) quit(); }); };
   g.onMsg = m => {
     if (m.t === 'lobby' && you < 0) show(m.f);
     else if (m.t === 'go') { you = m.you; q = []; stage.stopAsk?.(); lobby?.done?.(null); scene('game'); stage.s = null; stage.net = true; stage.local = stage.mine = i => i === you; map.sync(m.s); map.lookNode(m.s.players[m.s.pi].pos, undefined, true); stage.hud(m.s); bgm('s0'); netBadge(); }
-    else if (m.t === 'ev' || m.t === 'ask') { if (you < 0) return; q.push(m); pump(); }
+    else if (m.t === 'ev' || m.t === 'ask') { if (you < 0 || (m.t === 'ask' && m.pi !== you)) return; if (m.t === 'ev' && m.e.t === 'final') over = true; q.push(m); pump(); }
     else if (m.t === 'full') { quit(); sheet(`<h2>${m.playing ? 'その部屋は、もうゲーム中です' : 'その部屋は満員です'}</h2>`, { cls: 'mid' }); }
     else if (m.t === 'bye' && !over) { quit(); sheet('<h2>部屋がとじられました</h2>', { cls: 'mid' }); }
   };
   g.onLost = async () => {
     if (guest !== g || over) return; if (you < 0) { quit(); return sheet('<h2>部屋との通信が切れました</h2>', { cls: 'mid' }); }
-    q = []; stage.stopAsk?.(); netBadge('つなぎなおし中…'); for (let i = 0; i < 12 && guest === g; i++) { await sleep(3000); try { await g.open(); netBadge(); return; } catch { } }
+    q = []; stage.stopAsk?.(); netBadge('つなぎなおし中…'); for (let i = 0; i < 12 && guest === g; i++) { await sleep(3000); if (guest !== g || over) return; try { await g.open(); netBadge(); return; } catch { } }
     if (guest === g) { quit(); sheet('<h2>部屋にもどれませんでした</h2><p class="mt">「はなれてあそぶ → 部屋にはいる」から、同じコードでもう一度はいれます。</p>', { cls: 'mid' }); }
   };
 }
