@@ -1,5 +1,5 @@
 // がたごと商会 — ゲームのルール（画面には一切さわらない。Nodeでもそのまま動く）
-import { TOWNS, SHOPS, REGIONS, OVERSEAS, PREFS, TICKETS, MAX_TICKETS, GAIN_TEXT, LOSS_TEXT, NEWS } from './data.js';
+import { CHARS, KINDS, TOWNS, SHOPS, REGIONS, OVERSEAS, PREFS, TICKETS, MAX_TICKETS, GAIN_TEXT, LOSS_TEXT, NEWS } from './data.js';
 import { NODES, distFrom, reach, nextOf } from './geo.js';
 import { cpuAnswer } from './ai.js';
 
@@ -12,7 +12,7 @@ const ISLES = TOWNS.filter(t => t.region === 'islands');
 export function newState(cfg) {
   return {
     v: SAVE_VERSION, rng: (cfg.seed ?? Math.floor(Math.random() * 2 ** 31)) >>> 0,
-    cfg: { years: cfg.years, world: !!cfg.world, typhoon: cfg.typhoon !== false },
+    cfg: { years: cfg.years, world: !!cfg.world, typhoon: cfg.typhoon !== false, skill: cfg.skill === true, combo: cfg.combo === true },
     year: 1, month: 0, pi: 0, fest: -1, festNo: 0, festDist: 12, over: false,
     players: cfg.players.map((p, i) => ({
       i, name: p.name, ch: p.ch, kind: p.kind, lv: p.lv || 2, auto: false, cash: 10000, pos: 0, prev: -1,
@@ -31,10 +31,57 @@ export const townOwner = (s, t) => {
   const o = s.own[TOWNS[t].shops[0]];
   return o >= 0 && TOWNS[t].shops.every(x => s.own[x] === o) ? o : -1;
 };
-export const shopIncome = (s, i) => Math.round(SHOPS[i].price * SHOPS[i].rate / 100 * LV_MULT[s.lv[i]] * (townOwner(s, SHOPS[i].town) >= 0 ? 2 : 1));
+export const skillId = (s, pi) => s.cfg.skill === true ? CHARS[s.players[pi]?.ch]?.id : null;
+export const shopPrice = (s, pi, i, bargain = false) =>
+  Math.round(SHOPS[i].price * (skillId(s, pi) === 'fox' ? 97 : 100) / (bargain ? 200 : 100));
+export const upPrice = (s, pi, i) => Math.round(upCost(s, i) * (skillId(s, pi) === 'monkey' ? 80 : 100) / 100);
+export const stampValue = (s, pi) => Math.round((skillId(s, pi) === 'crane' ? 600 : 300) * yearScale(s));
+export const PREF_STEPS = [10, 20, 30, 40, 47], ISLE_STEPS = [3, 7, 11, 15];
+
+// 所有権は買収・売却・強風でも変わるので、セーブに集計値を持たない。
+const byKind = Object.fromEntries(Object.keys(KINDS).map(k => [k, SHOPS.filter(x => x.kind === k).map(x => x.i)]));
+const steps = [3, 6, 10], rates = [0, 15, 30, 50];
+const stage = n => n >= steps[2] ? 3 : n >= steps[1] ? 2 : n >= steps[0] ? 1 : 0;
+function countKind(s, pi, kind) {
+  let n = 0;
+  for (const i of byKind[kind]) if (s.own[i] === pi) n++;
+  return n;
+}
+export function comboOf(s, pi) {
+  if (s.cfg.combo !== true) return [];
+  return Object.keys(KINDS).map(kind => {
+    const n = countKind(s, pi, kind), step = stage(n);
+    return { kind, n, step, rate: rates[step] / 100, next: steps[step] ?? null };
+  });
+}
+export function shopIncome(s, i, bonuses) {
+  const q = SHOPS[i], pi = s.own[i];
+  const pct = s.cfg.combo !== true || pi < 0 ? 0 : bonuses?.[q.kind] ?? rates[stage(countKind(s, pi, q.kind))];
+  const mono = townOwner(s, q.town) >= 0;
+  return Math.round(q.price * q.rate * Math.round(10 * LV_MULT[s.lv[i]]) * (mono ? 2 : 1) * (100 + pct) / 100000);
+}
 export const shopValue = (s, i) => Math.round(SHOPS[i].price * (1 + 0.7 * s.lv[i]));
 export const upCost = (s, i) => Math.round(SHOPS[i].price * 0.8);
-export const incomeOf = (s, p) => s.own.reduce((a, o, i) => o === p ? a + shopIncome(s, i) : a, 0);
+export function incomeOf(s, pi) {
+  const bonuses = s.cfg.combo === true ? Object.fromEntries(comboOf(s, pi).map(c => [c.kind, rates[c.step]])) : null;
+  return s.own.reduce((a, o, i) => o === pi ? a + shopIncome(s, i, bonuses) : a, 0);
+}
+
+// 購入→増築の順で有効な選択だけを採用。試算と支払いで同じ判定を使う。
+export function shopOrder(s, pi, town, buy, up, bargain = false) {
+  const shops = TOWNS[town]?.shops ?? [], bought = [], upped = [];
+  let cash = s.players[pi].cash;
+  const unique = xs => Array.isArray(xs) ? new Set(xs) : [];
+  for (const i of unique(buy)) if (shops.includes(i) && s.own[i] < 0) {
+    const cost = shopPrice(s, pi, i, bargain);
+    if (cost <= cash) { cash -= cost; bought.push(i); }
+  }
+  for (const i of unique(up)) if (shops.includes(i) && s.own[i] === pi && s.lv[i] < 2) {
+    const cost = upPrice(s, pi, i);
+    if (cost <= cash) { cash -= cost; upped.push(i); }
+  }
+  return { bought, upped, cash };
+}
 export const assetsOf = (s, p) => s.players[p].cash + s.own.reduce((a, o, i) => o === p ? a + shopValue(s, i) : a, 0);
 export const ranking = s => s.players.map(p => [p.i, assetsOf(s, p.i)]).sort((a, b) => b[1] - a[1] || a[0] - b[0]).map(x => x[0]);
 export const shopsOf = (s, p) => s.own.map((o, i) => o === p ? i : -1).filter(i => i >= 0);
@@ -137,11 +184,22 @@ export class Game {
     if (!moved) {
       const fixed = !!dice?.fixed;
       const vals = fixed ? [dice.fixed] : Array.from({ length: dice?.n || 1 }, () => this.int(1, 6));
-      let n = vals.reduce((a, b) => a + b, 0), halved = false;
-      if (p.slow > 0) { p.slow--; n = Math.max(1, Math.ceil(n / 2)); halved = true; }
+      let n = vals.reduce((a, b) => a + b, 0), halved = false, knack = '';
+      const skill = skillId(s, p.i);
+      if (!fixed && skill === 'rabbit' && vals.length === 1 && n === 1) {
+        n = 2; knack = 'ひとっとびで1が2に！';
+      }
+      if (p.slow > 0) {
+        p.slow--;
+        if (!fixed) { n = Math.max(1, Math.ceil(n / 2)); halved = true; }
+      }
+      if (!fixed && skill === 'frog' && NODES[p.pos].sea) {
+        n++; knack = '波乗りで1マスおまけ！';
+      }
       await this.emit('dice', { p: p.i, vals, n, halved, fixed });
+      if (knack) await this.emit('skill', { p: p.i, text: knack });
       const opts = reach(p.pos, n, s.fest, s.cfg.world), keys = [...opts.keys()];
-      let to = keys.length === 1 ? keys[0] : (await this.ask(p, { k: 'move', n, opts: keys }))?.to;
+      let to = keys.length === 1 ? keys[0] : (await this.ask(p, { k: 'move', n, opts: keys, bargain }))?.to;
       if (!opts.has(to)) to = keys[0];
       await this.travel(p, opts.get(to));
     }
@@ -203,7 +261,8 @@ export class Game {
   }
 
   async warp(p, to) { p.pos = to; p.prev = -1; if (this.s.ty.on === p.i) this.s.ty.pos = to; await this.emit('warp', { p: p.i, to }); }
-  async money(p, v, text, icon) { v = Math.round(v); p.cash += v; if (v > 0) p.earned += v; await this.emit('money', { p: p.i, v, text, icon }); }
+  loss(p, v) { return Math.round(v * (skillId(this.s, p.i) === 'bear' ? 70 : 100) / 100); }
+  async money(p, v, text, icon) { v = v < 0 ? -this.loss(p, -v) : Math.round(v); p.cash += v; if (v > 0) p.earned += v; await this.emit('money', { p: p.i, v, text, icon }); }
 
   async travel(p, path) {
     const s = this.s; let seg = [path[0]];
@@ -236,7 +295,7 @@ export class Game {
   async mischief(p) {
     const s = this.s, ty = s.ty, r = this.rand(), mul = yearScale(s);
     const show = (text, v = 0, calm = false) => this.emit('typhoon', { p: p.i, text, v, calm });
-    const lose = async (v, text) => { v = Math.round(Math.max(0, v)); p.cash -= v; p.blown += v; await show(text, -v); };
+    const lose = async (v, text) => { v = this.loss(p, Math.max(0, v)); p.cash -= v; p.blown += v; await show(text, -v); };
     if (r < 0.12) await show('ビュー太は、すやすや昼寝している…', 0, true);
     else if (ty.lv === 1) {
       if (r < 0.55) await lose(Math.max(200 * mul, p.cash * 0.05), 'ぴゅー！ お札が窓から飛んでいった！');
@@ -263,7 +322,7 @@ export class Game {
 
   async stamp(p, t) {
     if (p.stamps.includes(t)) return;
-    const s = this.s, T = TOWNS[t], v = Math.round(300 * yearScale(s));
+    const s = this.s, T = TOWNS[t], v = stampValue(s, p.i);
     p.stamps.push(t); p.cash += v;
     await this.emit('stamp', { p: p.i, town: t, v });
     const bonus = async (key, title, val) => {
@@ -272,8 +331,8 @@ export class Game {
       await this.emit('stampBonus', { p: p.i, title, v: val, ticket: id, gift });
     };
     if (T.region !== 'islands') { const all = regionTowns(T.region); if (all.every(x => p.stamps.includes(x.i))) await bonus('r:' + T.region, `${REGIONS[T.region].name}めぐり達成！`, all.length * 5000); }
-    else { const n = ISLES.filter(x => p.stamps.includes(x.i)).length; if ([3, 7, 11, 15].includes(n)) await bonus('i:' + n, `離島${n}か所めぐり達成！`, n * 5000); }
-    const pf = prefsOf(p); if ([10, 20, 30, 40, 47].includes(pf)) await bonus('p:' + pf, pf === 47 ? '47都道府県を完全制覇！' : `${pf}都道府県めぐり達成！`, pf === 47 ? 500000 : pf * 1000);
+    else { const n = ISLES.filter(x => p.stamps.includes(x.i)).length; if (ISLE_STEPS.includes(n)) await bonus('i:' + n, `離島${n}か所めぐり達成！`, n * 5000); }
+    const pf = prefsOf(p); if (PREF_STEPS.includes(pf)) await bonus('p:' + pf, pf === 47 ? '47都道府県を完全制覇！' : `${pf}都道府県めぐり達成！`, pf === 47 ? 500000 : pf * 1000);
   }
 
   async land(p, bargain) {
@@ -289,7 +348,7 @@ export class Game {
       if (p.tairyo) { p.tairyo = 0; await this.emit('msg', { p: p.i, icon: '漁', text: '大漁旗のおかげで、トラブルをまぬがれた！', tone: 'good' }); }
       else await this.money(p, -this.int(4, 16) * 100 * [0.8, 1, 1, 1.5][se] * mul, this.pick(LOSS_TEXT[se]), 'loss');
     } else if (n.type === 'ticket') {
-      const c = new Set(); while (c.size < 3) c.add(this.randTicket(this.rand() < 0.15 ? 1 : 0));
+      const c = new Set(), count = skillId(s, p.i) === 'cat' ? 4 : 3; while (c.size < count) c.add(this.randTicket(this.rand() < 0.15 ? 1 : 0));
       const list = [...c], a = await this.ask(p, { k: 'pick', list }), id = list.includes(a?.id) ? a.id : list[0];
       let got = true;
       if (p.tickets.length >= MAX_TICKETS) {
@@ -305,7 +364,7 @@ export class Game {
   }
 
   async happening(p, bargain = false) {
-    const s = this.s, mul = yearScale(s), r = this.int(0, 10), ev = (text, tone = 'good') => this.emit('happen', { p: p.i, text, tone });
+    const s = this.s, mul = yearScale(s), r = this.int(0, 15), ev = (text, tone = 'good') => this.emit('happen', { p: p.i, text, tone });
     const own = shopsOf(s, p.i), small = own.filter(i => s.lv[i] < 2);
     if (r === 0) {
       const k = this.int(1, 100); await ev('商店街の福引だ！ ガラガラガラ… ポン！');
@@ -326,11 +385,16 @@ export class Game {
       await this.money(p, (low ? 5000 : -800) * mul, low ? 'あたたかい応援！' : '笑顔はお金では買えない！', low ? 'gain' : 'loss');
     } else if (r === 8) { p.guard = 1; await ev('神社で交通安全のおはらいを受けた！ 風よけお守りの効果がついた！'); }
     else if (r === 9 && s.cfg.typhoon && s.ty.on < 0) { s.ty.pos = p.pos; await ev('空がにわかに暗くなり…', 'bad'); await this.board(p, 'ビュー太が降ってきた！'); }
+    else if (r === 11) { p.slow = 0; await ev('整備士さんが車輪を調整！ のろのろ運転を解消して、試運転のお礼も！'); await this.money(p, 700 * mul, '試運転は大成功！', 'gain'); }
+    else if (r === 12) { p.tairyo = 1; await ev('港で大漁旗を借りた！ 次のみのりは3倍、トラブルなら旗で防ぐよ。'); }
+    else if (r === 13) { await ev('駅の時計が一時間早い！ 時計屋さんを呼んだ。', 'bad'); await this.money(p, -600 * mul, '時計の修理代を払った。', 'loss'); }
+    else if (r === 14) { await ev('車内のなぞなぞ大会で優勝！ 賞品は' + this.gift(p, 'exact') + '！'); }
+    else if (r === 15) { await ev('町の絵地図にスタンプを押して回った！'); await this.money(p, 500 + p.stamps.length * 100, '集めたスタンプの数だけお礼が増えた！', 'gain'); }
     else { await ev('車内で駅弁の試食会！ これが大評判！'); await this.money(p, this.int(10, 30) * 100 * mul, '駅弁が完売した！', 'gain'); }
   }
 
   async arrive(p) {
-    const s = this.s, v = this.prize(); p.arrive++; p.cash += v; p.earned += v;
+    const s = this.s, v = Math.round(this.prize() * (skillId(s, p.i) === 'tanuki' ? 105 : 100) / 100); p.arrive++; p.cash += v; p.earned += v;
     await this.emit('arrive', { p: p.i, town: s.fest, v });
     // 遅れている会社にも、おすそわけのきっぷ
     const last = ranking(s).at(-1);
@@ -340,13 +404,15 @@ export class Game {
   }
 
   async shopping(p, t, bargain) {
-    const s = this.s, T = TOWNS[t], cost = i => Math.round(SHOPS[i].price * (bargain ? 0.5 : 1));
-    const can = T.shops.some(i => (s.own[i] < 0 && cost(i) <= p.cash) || (s.own[i] === p.i && s.lv[i] < 2 && upCost(s, i) <= p.cash));
+    const s = this.s, T = TOWNS[t];
+    const can = T.shops.some(i => (s.own[i] < 0 && shopPrice(s, p.i, i, bargain) <= p.cash) ||
+      (s.own[i] === p.i && s.lv[i] < 2 && upPrice(s, p.i, i) <= p.cash));
     if (!can) { await this.emit('visit', { p: p.i, town: t }); return; }
-    const a = await this.ask(p, { k: 'shop', town: t, bargain });
-    const bought = [], upped = [], before = townOwner(s, t), arr = x => Array.isArray(x) ? [...new Set(x)] : [];
-    for (const i of arr(a?.buy)) if (T.shops.includes(i) && s.own[i] < 0 && cost(i) <= p.cash) { p.cash -= cost(i); s.own[i] = p.i; bought.push(i); }
-    for (const i of arr(a?.up)) if (T.shops.includes(i) && s.own[i] === p.i && !bought.includes(i) && s.lv[i] < 2 && upCost(s, i) <= p.cash) { p.cash -= upCost(s, i); s.lv[i]++; upped.push(i); }
+    const a = await this.ask(p, { k: 'shop', town: t, bargain }), before = townOwner(s, t);
+    const { bought, upped, cash } = shopOrder(s, p.i, t, a?.buy, a?.up, bargain);
+    p.cash = cash;
+    for (const i of bought) s.own[i] = p.i;
+    for (const i of upped) s.lv[i]++;
     if (bought.length || upped.length) await this.emit('bought', { p: p.i, town: t, bought, upped });
     if (before < 0 && townOwner(s, t) === p.i) await this.emit('mono', { p: p.i, town: t });
   }
