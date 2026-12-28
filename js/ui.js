@@ -218,11 +218,11 @@ export class Stage {
     const s = this.s; for (;;) {
       const p = s.players[pi], own = shopsOf(s, pi), by = {}; own.forEach(i => (by[SHOPS[i].town] ||= []).push(i));
       const r = await sheet(`<div class="tabs">${s.players.map(q => `<button data-r="p${q.i}" class="${q.i === pi ? 'on' : ''}" style="--c:${SEAT_COLORS[q.i]}">${face(q.ch, q.i)}</button>`).join('')}</div><h2 class="hd">${esc(p.name)}商会<small>${ranking(s).indexOf(pi) + 1}位</small></h2><div class="facts"><div><small>総資産</small><b>${yen(assetsOf(s, pi))}</b></div><div><small>持っている現金</small><b>${yen(p.cash)}</b></div><div><small>お店の収益（1年）</small><b>${yen(incomeOf(s, pi))}</b></div><div><small>お祭り一番乗り</small><b>${p.arrive}回</b></div></div><button class="btn wide" data-r="st">スタンプ帳を見る（${p.stamps.length}か所）</button><h3>きっぷ</h3><div class="tics">${p.tickets.map(TIC).join('') || '<p class="mt">なし</p>'}</div><h3>お店 ${own.length}軒</h3><div class="owned">${Object.entries(by).map(([t, a]) => `<div><b>${TOWNS[t].name}${townOwner(s, +t) === pi ? '<i>町おこし</i>' : ''}</b>${a.map(i => `<p>${SHOPS[i].name}${s.lv[i] ? `（${LV_NAME[s.lv[i]]}）` : ''}<em>${yen(shopIncome(s, i))}</em></p>`).join('')}</div>`).join('') || '<p class="mt">まだお店を持っていない</p>'}</div>`, { cls: 'full' });
-      if (r == null) return; if (r === 'st') await this.stamps(pi); else pi = +r[1];
+      if (r == null) return; if (r === 'st') await this.stamps(pi, s); else pi = +r[1];
     }
   }
-  stamps(pi) {
-    const s = this.s, p = s.players[pi], has = t => p.stamps.includes(t.i), g = r => TOWNS.filter(t => t.region === r && inPlay(s, t.i)), n = TOWNS.filter(t => t.region === 'islands' && has(t)).length;
+  stamps(pi, s = this.s) {
+    const p = s.players[pi], has = t => p.stamps.includes(t.i), g = r => TOWNS.filter(t => t.region === r && inPlay(s, t.i)), n = TOWNS.filter(t => t.region === 'islands' && has(t)).length;
     return sheet(`<h2 class="hd">${esc(p.name)}のスタンプ帳</h2><div class="facts"><div><small>都道府県</small><b>${prefsOf(p)} / ${PREFS.length}</b></div><div><small>離島</small><b>${n} / 15</b></div></div><p class="mt">10・20・30・40・47都道府県、離島3・7・11・15か所、地方ぜんぶでお祝い金！</p>${Object.keys(REGIONS).filter(r => g(r).length).map(r => `<h3>${REGIONS[r].name}<small>${g(r).filter(has).length}/${g(r).length}</small></h3><div class="stb">${g(r).map(t => `<div class="${has(t) ? 'got' : ''}">${mark(t.mark)}<b>${t.name}</b></div>`).join('')}</div>`).join('')}`, { cls: 'full' });
   }
 }
