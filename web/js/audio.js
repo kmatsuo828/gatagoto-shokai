@@ -20,6 +20,8 @@ const SONGS = {
     mel: '5.1 5.1 8.1 5.1 9.2 8.2 7.1 7.1 5.1 7.1 8.4 6.1 6.1 9.1 6.1 10.2 9.2 8.1 7.1 6.1 5.1 7.4 5.1 5.1 8.1 5.1 9.2 8.2 10.1 9.1 8.1 7.1 8.4 6.2 9.2 8.2 6.2 7.1 6.1 5.1 4.1 5.4' },
   fest: { bpm: 148, key: 64, sc: YONA, lead: 'flute', ch: [0, 0, 7, 0, 5, 0, 7, 0], swing: .3, taiko: 1,
     mel: '7.2 7.1 8.1 9.2 7.2 8.1 9.1 8.1 7.1 5.4 6.2 6.1 7.1 8.2 6.2 7.1 8.1 7.1 6.1 5.4 10.2 9.1 8.1 9.4 7.1 8.1 9.1 7.1 8.4 6.1 7.1 8.1 6.1 7.2 6.2 5.2 5.1 5.1 5.2 r.2' },
+  win: { bpm: 156, key: 65, sc: YONA, lead: 'square', ch: [0, 5, 7, 0, 9, 5, 7, 0], swing: 0, taiko: 1,
+    mel: '7.1 7.1 7.1 8.1 9.2 10.2 9.1 8.1 9.1 7.1 8.4 6.1 6.1 8.1 9.1 8.2 7.2 9.3 8.1 7.4 10.1 10.1 9.1 10.1 12.2 10.2 9.1 8.1 9.1 10.1 8.4 9.1 8.1 7.1 6.1 8.2 9.2 10.6 r.2' },
 };
 for (const s of Object.values(SONGS)) {
   s.notes = []; let t = 0;
@@ -75,7 +77,7 @@ export function bgm(name) {
   song = name; step = 0; nextT = ac.currentTime + .08; clearInterval(timer); if (name) timer = setInterval(tick, 60);
 }
 
-export function se(n) {
+export function se(n, len = 1) {
   if (!ac || ac.state !== 'running') return; const t = ac.currentTime, T = (m, at, d, ty = 'square', g = .22, o) => tone(seG, t + at, hz(m), d, ty, g, o);
   switch (n) {
     case 'tap': T(84, 0, .06, 'triangle', .3); break;
@@ -95,6 +97,10 @@ export function se(n) {
     case 'whistle': [0, .32].forEach((a, i) => [74, 78, 81].forEach(m => tone(seG, t + a, hz(m), i ? .7 : .22, 'square', .07, { a: .03 }))); break;
     case 'fanfare': [[69, 0], [69, .13], [69, .26], [74, .39], [73, .65], [74, .78], [78, .91]].forEach(([m, a], i) => { const d = i === 6 ? .9 : i === 3 ? .24 : .11; T(m, a, d); T(m - 5, a, d, 'triangle', .22); }); break;
     case 'boom': tone(seG, t, 160, .5, 'sine', .5, { slide: .3 }); hiss(seG, t, .7, .35, 2500, .5, 'lowpass', 300); break;
+    case 'tick': T(96, 0, .03, 'triangle', .16); break;
+    case 'drum': for (let a = 0; a < len; a += .055) { const g = .12 + .3 * a / len; hiss(seG, t + a, .06, g, 1700, .8); if (Math.round(a / .055) % 2 === 0) tone(seG, t + a, 170, .06, 'triangle', g * .7); } break;
+    case 'cymbal': hiss(seG, t, 1.5, .55, 7000, .4, 'highpass'); tone(seG, t, 90, .35, 'sine', .8, { slide: .5 }); break;
+    case 'cheer': for (let i = 0; i < 7; i++) { hiss(seG, t + i * .16, .9, .13, 900 + i % 3 * 500, 1.6); if (i % 2) tone(seG, t + i * .13, 700 + i * 60, .35, 'sine', .05, { a: .08, slide: 1.5 }); } break;
     case 'month': T(81, 0, .3, 'sine', .3); break;
   }
 }

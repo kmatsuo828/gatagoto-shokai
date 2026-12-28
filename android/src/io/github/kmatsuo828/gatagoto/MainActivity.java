@@ -9,9 +9,13 @@ import android.view.View;
 import android.view.WindowInsets;
 import android.view.WindowInsetsController;
 import android.webkit.*;
+import android.util.AtomicFile;
 import java.io.ByteArrayInputStream;
+import java.io.File;
+import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
 import java.util.HashMap;
 import java.util.Map;
 
@@ -74,6 +78,16 @@ public class MainActivity extends Activity {
   }
 
   private final class Bridge {
+    private AtomicFile file() { return new AtomicFile(new File(getFilesDir(), "save.json")); }
+    /** とちゅうの記録を、その場で端末に書ききる（書いている間に閉じても前の記録が残る） */
+    @JavascriptInterface public synchronized void saveGame(String json) {
+      AtomicFile f = file(); FileOutputStream o = null;
+      try { o = f.startWrite(); o.write(json.getBytes(StandardCharsets.UTF_8)); f.finishWrite(o); } catch (IOException e) { if (o != null) f.failWrite(o); }
+    }
+    @JavascriptInterface public synchronized String loadGame() {
+      try { return new String(file().readFully(), StandardCharsets.UTF_8); } catch (IOException e) { return ""; }
+    }
+
     /** 部屋コードのさそい文を、LINEなどへ送る画面をひらく */
     @JavascriptInterface public void share(String text) {
       Intent i = new Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text);

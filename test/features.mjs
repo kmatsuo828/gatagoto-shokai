@@ -194,3 +194,27 @@ test('実戦の全買い物で助言の残金・年収・町おこし・上が�
     assert.ok(checked > 10); assert.equal(pending, null);
   }
 });
+
+test('最終年のあと延長できる。賞金は会社のお金になり、記録は最後まで消えない', async () => {
+  const asked = [], saves = [], events = [];
+  const s = newState({ years: 1, seed: 21, skill: true, combo: true, players: [0, 1, 2].map(ch => ({ name: CHARS[ch].name, ch, kind: 'cpu', lv: 2 })) });
+  const res = await new Game(s, {
+    emit: e => events.push([e.t, s.year, s.players.map(p => p.cash)]), save: st => saves.push(JSON.stringify(st)),
+    extend: r => { asked.push([s.year, s.over, r]); return asked.length === 1 ? 2 : 0; },
+  }).run();
+  assert.deepEqual(asked.map(a => a.slice(0, 2)), [[1, true], [3, true]]);
+  const f = events.find(e => e[0] === 'final'), x = events.find(e => e[0] === 'extend'), r = asked[0][2];
+  assert.deepEqual(x[2], f[2].map((v, i) => v + r.total[i] - r.base[i]));
+  assert.equal(s.cfg.years, 3); assert.equal(s.players[0].hist.length, 3); assert.equal(res.rank.length, 3);
+  assert.ok(saves.every(v => v !== 'null')); assert.equal(JSON.parse(saves.at(-1)).over, true);
+  // 完走した記録を開くと、演出や手番をやり直さず、延長の質問から始まる
+  const back = JSON.parse(saves.at(-1)), ev = []; let n = 0;
+  await new Game(back, { emit: e => ev.push(e.t), extend: () => n++ ? 0 : 1 }).run();
+  assert.equal(ev[0], 'extend'); assert.equal(back.year, 4); assert.equal(back.cfg.years, 4);
+});
+test('延長の答えがおかしい時は終わる', async () => {
+  for (const bad of [null, 'x', -1, 1.5, 5000]) {
+    const s = newState({ years: 1, seed: 3, players: [0, 1].map(ch => ({ name: 'P', ch, kind: 'cpu' })) });
+    await new Game(s, { emit() {}, extend: () => bad }).run(); assert.equal(s.year, 1); assert.equal(s.over, true);
+  }
+});

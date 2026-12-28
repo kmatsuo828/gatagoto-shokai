@@ -9,10 +9,14 @@ import { bgm, se, unlock, vol, setVol } from './audio.js';
 import { Host, Guest, canNet, newCode, cleanCode } from './net.js';
 
 const APP_URL = 'https://kmatsuo828.github.io/gatagoto-shokai/';
+// アプリ版では、途中の記録を端末のファイルにも書く（ブラウザ部品の保存は遅れて書かれるので、すぐ閉じると消えることがある）
+const app = window.GTG_APP?.saveGame ? window.GTG_APP : null;
+const saved = () => { const a = store.get('save'); let b = null; try { b = JSON.parse(app?.loadGame() || 'null'); } catch { } return !a || (b?.at || 0) > (a.at || 0) ? b || a : a; };
+const keepSave = v => { store.set('save', v); try { app?.saveGame(JSON.stringify(v)); } catch { } };
 const store = { get(k, d = null) { try { return JSON.parse(localStorage.getItem('gatagoto.' + k)) ?? d; } catch { return d; } }, set(k, v) { try { v == null ? localStorage.removeItem('gatagoto.' + k) : localStorage.setItem('gatagoto.' + k, JSON.stringify(v)); } catch { } } };
 const conf = { bgm: .6, se: .8, speed: 1, ...store.get('conf', {}) };
 opt.seen = new Set(store.get('seen', [])); opt.onSeen = () => store.set('seen', [...opt.seen]);
-const apply = () => { opt.hold = !!conf.hold; opt.handoff = conf.handoff !== false; document.body.classList.toggle('big', !!conf.big); vol.bgm = conf.bgm; vol.se = conf.se; opt.speed = conf.speed; setVol(); store.set('conf', conf); };
+const apply = () => { opt.hold = !!conf.hold; opt.fx = conf.fx !== false; opt.handoff = conf.handoff !== false; document.body.classList.toggle('big', !!conf.big); vol.bgm = conf.bgm; vol.se = conf.se; opt.speed = conf.speed; setVol(); store.set('conf', conf); };
 if (!CanvasRenderingContext2D.prototype.roundRect) CanvasRenderingContext2D.prototype.roundRect = function (x, y, w, h, r) { this.moveTo(x + r, y); this.arcTo(x + w, y, x + w, y + h, r); this.arcTo(x + w, y + h, x, y + h, r); this.arcTo(x, y + h, x, y, r); this.arcTo(x, y, x + w, y, r); this.closePath(); };
 let myToken = store.get('token'); if (!myToken) { myToken = newCode() + newCode() + newCode(); store.set('token', myToken); }
 
@@ -57,13 +61,13 @@ if (!is3D) {
 function title() {
   closeSheets(); $('#layer').innerHTML = ''; stage.stopAsk = null; stage.s = null; stage.net = false; map.s = null; map.hi = null; scene('title'); bgm('title');
   if (is3D) { const s = newState({ years: 1, world: true, typhoon: false, seed: 1, players: [0, 5, 4, 3].map(ch => ({ name: '', ch, kind: 'cpu' })) }); s.month = [9, 9, 0, 0, 0, 3, 3, 3, 6, 6, 6, 9][new Date().getMonth()]; s.own.forEach((_, i) => { s.own[i] = i * 7 % 4; s.lv[i] = i % 3; }); map.sync(s); map.fest = -1; map.startDemo(); }
-  const sv = store.get('save'); $('#cont').hidden = !(sv && sv.s?.v === SAVE_VERSION);
-  if (sv?.s?.v === SAVE_VERSION) $('#cont small').textContent = `${sv.s.year}年目${monthName(sv.s.month)}月・${sv.s.players.map(p => p.name).join('、')}`;
+  const sv = saved(), ok = sv?.s?.v === SAVE_VERSION; $('#cont').disabled = !ok;
+  $('#cont small').textContent = !ok ? 'まだ記録がありません（番ごとに自動で保存）' : sv.s.over ? `${sv.s.year}年間を完走！ 年数をのばして続けられます` : `${sv.s.year}年目${monthName(sv.s.month)}月・${sv.s.players.map(p => p.name).join('、')}`;
 }
 const quit = () => { stage.end(game?.s, stage.s); game?.stop(); stage.stopAsk?.(); host?.close(); guest?.close(); game = host = guest = null; netBadge(); title(); };
 
 // ---- メンバー決め ----
-const YEARS = [1, 3, 5, 10, 20, 30, 50];
+const YEARS = [1, 3, 5, 10, 20, 30, 50, 99];
 let form = store.get('form') || { years: 3, world: true, typhoon: true, seats: [{ k: 'human', ch: 0, name: 'こむぎ', lv: 2 }, { k: 'cpu', ch: 5, name: 'みける', lv: 2 }, { k: 'cpu', ch: 4, name: 'あまね', lv: 2 }, { k: 'cpu', ch: 1, name: 'ぽんぞう', lv: 1 }] };
 const KN = { human: '人', cpu: 'CP', none: 'なし', net: '通信' }, LV = ['', 'のんびり', 'ふつう', 'やりて'], LVT = ['', 'はじめての人に', 'ほどよい相手', '長い年数で手ごわい'];
 const pickChar = async used => { const r = await sheet(`<h2 class="hd">社長をえらぶ</h2><div class="chars">${CHARS.map((c, i) => `<button data-r="${i}" ${used.includes(i) ? 'disabled' : ''}>${face(i, i % 4, 'happy')}<b>${c.name}</b><small><em>${c.skill.name}</em>${c.skill.text}</small></button>`).join('')}</div>`); return r == null ? null : +r; };
@@ -83,7 +87,7 @@ async function setup() {
   const draw = w => { dedupe(f); const n = f.seats.filter(s => s.k !== 'none').length; $('.bd', w).innerHTML = `<div class="seats">${f.seats.map((s, i) => seatHtml(s, i)).join('')}</div>${optsHtml(f)}`; wire(w, f); $('.go', w).disabled = n < 2; $('.go', w).textContent = n < 2 ? '2人以上にしてね' : 'しゅっぱつ！'; };
   const r = await sheet(`<h2 class="hd">だれと行く？<small>右のボタンで 人→CP→なし</small></h2><div class="bd"></div><button class="btn red wide go" data-r="go"></button>`, { cls: 'full', on: { init: draw, ...optActs(f, draw), ...seatActs(f, draw) } });
   if (r !== 'go') return; form = f; store.set('form', f);
-  if (store.get('save') && !await ask2('とちゅうのゲームに上書きしてはじめる？', 'はじめる')) return;
+  const old = saved(); if (old && !await ask2(old.s?.over ? '完走したゲームの記録に上書きしてはじめる？' : 'とちゅうのゲームに上書きしてはじめる？', 'はじめる')) return;
   start(newState(cfgOf(f)));
 }
 const cfgOf = f => ({ years: f.years, world: f.world, typhoon: f.typhoon, skill: f.deep !== false, combo: f.deep !== false, players: f.seats.filter(s => s.k !== 'none').map(s => ({ name: (s.name || '').trim() || CHARS[s.ch].name, ch: s.ch, lv: s.lv, kind: s.k === 'cpu' ? 'cpu' : 'human' })) });
@@ -95,12 +99,13 @@ async function start(s, remote = []) { // remote[プレイヤー番号] = 通信
   const seatOf = i => remote[i], g = game = new Game(s, {
     emit: async (e, st) => { host?.send({ t: 'ev', e, s: st }); await stage.play(e, st); },
     ask: async (i, req, st) => { const p = st.players[i]; if (remote[i] == null || !host) return remote[i] != null ? 'AUTO' : stage.ask(i, req, st); stage.bar(false, `${p.name}社長が考え中…`); const a = await host.ask(seatOf(i), req, st); stage.bar(false); return a; },
-    save: st => store.set('save', st ? { s: st, at: Date.now(), net: host ? { code: host.code, remote, tokens: host.seats.map(x => x?.token || null) } : null } : null),
+    extend: async (r, st) => { const n = await stage.results(r, st); if (n && host) remote.forEach((seat, i) => { if (seat != null && !host.seats[seat]?.c?.open) st.players[i].auto = true; }); return n; },
+    save: st => keepSave({ s: st, at: Date.now(), net: host ? { code: host.code, remote, tokens: host.seats.map(x => x?.token || null) } : null }),
   });
   try { const r = await g.run(); if (r && game === g) { await sleep(300); quit(); } } catch (e) { console.error(e); if (game === g) { await sheet(`<h2>ゲームが止まってしまいました</h2><p class="mt">この番のはじめから再開できます。<br><small>${esc(e.message)}</small></p><button class="btn red wide" data-r="1">タイトルへ</button>`, { cls: 'mid', close: false }); quit(); } }
 }
 async function resume() {
-  const sv = store.get('save'); if (!sv) return; const s = sv.s; let remote = [];
+  const sv = saved(); if (sv?.s?.v !== SAVE_VERSION) return; const s = sv.s; let remote = [];
   s.players.forEach(p => { p.auto = false; });
   if (sv.net) {
     remote = sv.net.remote || []; const r = canNet() && await sheet(`<h2>通信対戦のつづき</h2><p class="mt">部屋 <b>${esc(sv.net.code)}</b> をひらきなおして、相手を待ちますか？ 来るまではCPが代わりに打ちます。</p><button class="btn red wide" data-r="net">部屋をひらく</button><button class="btn wide" data-r="solo">この端末だけでつづける</button>`, { cls: 'mid' }); if (r == null) return;
@@ -149,14 +154,15 @@ async function joinForm(code = store.get('room', '')) {
 }
 function guestRun(g) {
   let lobby = null, q = [], run = false, you = -1, over = false;
-  const pump = async () => { if (run) return; run = true; try { while (q.length && guest === g) { const m = q.shift(), sp = opt.speed; if (q.length > 5) opt.speed = 6; try { if (m.t === 'ev') { await stage.play(m.e, m.s); if (m.e.t === 'final') { if (guest === g) quit(); return; } } else { const a = await stage.ask(m.pi, m.req, m.s); if (guest === g) g.answer(m.id, a === 'AUTO' ? {} : a); } } finally { if (opt.speed === 6) opt.speed = sp; } } } catch (e) { console.error(e); } run = false; if (q.length && guest === g) pump(); };
+  const pump = async () => { if (run) return; run = true; try { while (q.length && guest === g) { const m = q.shift(), sp = opt.speed; if (q.length > 5) opt.speed = 6; try { if (m.t === 'ev') { await stage.play(m.e, m.s); if (m.e.t === 'final') { await stage.results(m.e.res, m.s, true); if (!stage.extended) { if (guest === g) quit(); return; } } } else { const a = await stage.ask(m.pi, m.req, m.s); if (guest === g) g.answer(m.id, a === 'AUTO' ? {} : a); } } finally { if (opt.speed === 6) opt.speed = sp; } } } catch (e) { console.error(e); } run = false; if (q.length && guest === g) pump(); };
   const show = f => { const html = `<div class="seats ro">${f.seats.map((s, i) => seatHtml({ ...s, k: s.k === 'human' ? 'net' : s.k }, i)).join('')}</div><p class="mt">${f.years | 0}年・${f.world ? '全国＋海外' : '全国47都道府県＋離島'}・ビュー太${f.typhoon ? 'あり' : 'なし'}・作戦ルール${f.deep ? 'あり' : 'なし'}</p><p class="mt"><b>部屋をつくった人が「しゅっぱつ」を押すと始まります</b></p>`; if (lobby) $('.bd', lobby).innerHTML = html; else sheet(`<h2 class="hd">部屋 ${esc(g.code)}</h2><div class="bd">${html}</div>`, { cls: 'full', on: { init: w => lobby = w } }).then(() => { lobby = null; if (you < 0 && guest === g) quit(); }); };
   g.onMsg = m => {
     if (m.t === 'lobby' && you < 0) show(m.f);
     else if (m.t === 'go') { you = m.you; q = []; stage.stopAsk?.(); lobby?.done?.(null); scene('game'); stage.s = null; stage.net = true; stage.local = stage.mine = i => i === you; map.sync(m.s); map.lookNode(m.s.players[m.s.pi].pos, undefined, true); stage.hud(m.s); bgm('s0'); netBadge(); }
-    else if (m.t === 'ev' || m.t === 'ask') { if (you < 0 || (m.t === 'ask' && m.pi !== you)) return; if (m.t === 'ev' && m.e.t === 'final') over = true; q.push(m); pump(); }
+    else if (m.t === 'ev' || m.t === 'ask') { if (you < 0 || (m.t === 'ask' && m.pi !== you)) return; if (m.t === 'ev' && m.e.t === 'final') over = true; if (m.t === 'ev' && m.e.t === 'extend') { over = false; stage.extended = true; stage.endResults?.(); } q.push(m); pump(); }
     else if (m.t === 'full') { quit(); sheet(`<h2>${m.playing ? 'その部屋は、もうゲーム中です' : 'その部屋は満員です'}</h2>`, { cls: 'mid' }); }
-    else if (m.t === 'bye' && !over) { quit(); sheet('<h2>部屋がとじられました</h2>', { cls: 'mid' }); }
+    else if (m.t === 'bye' && over) stage.hostLeft?.();
+    else if (m.t === 'bye') { quit(); sheet('<h2>部屋がとじられました</h2>', { cls: 'mid' }); }
   };
   g.onLost = async () => {
     if (guest !== g || over) return; if (you < 0) { quit(); return sheet('<h2>部屋との通信が切れました</h2>', { cls: 'mid' }); }
@@ -166,11 +172,11 @@ function guestRun(g) {
 }
 
 // ---- 設定とメニュー ----
-const settings = () => { const draw = w => { $('.bd', w).innerHTML = [['bgm', '音楽'], ['se', '効果音']].map(([k, n]) => `<div class="opt"><label for="v_${k}">${n}</label><input type="range" id="v_${k}" min="0" max="1" step=".1" value="${conf[k]}"></div>`).join('') + `<div class="opt"><label>ゲームの速さ</label><div class="seg">${[[1, 'ふつう'], [1.7, '急行'], [3, '特急']].map(([v, n]) => `<button data-a="sp" data-v="${v}" class="${conf.speed === v ? 'on' : ''}">${n}</button>`).join('')}</div></div>` + [['big', '文字の大きさ', 'ふつう', '大きい'], ['hold', 'できごとの説明', '自動で進む', 'タップで進む'], ['handoff', '1台で遊ぶときの交代画面', '出さない', '出す']].map(([k, n, a, b]) => { const v = k === 'handoff' ? conf[k] !== false : !!conf[k]; return `<div class="opt"><label>${n}</label><div class="seg two"><button data-a="tg" data-k="${k}" data-v="" class="${v ? '' : 'on'}">${a}</button><button data-a="tg" data-k="${k}" data-v="1" class="${v ? 'on' : ''}">${b}</button></div></div>`; }).join('') + `<button class="btn sm wide" data-a="gd">はじめての手引きをもう一度出す</button>` + (document.body.dataset.scene === 'title' ? `<div class="opt"><label>地図の見た目（変えると読みこみなおします）</label><div class="seg two"><button data-a="vw" data-v="3d" class="${conf.view !== '2d' ? 'on' : ''}">3D</button><button data-a="vw" data-v="2d" class="${conf.view === '2d' ? 'on' : ''}">2D（かるい）</button></div></div>` : ''); for (const k of ['bgm', 'se']) $('#v_' + k, w).oninput = e => { conf[k] = +e.target.value; apply(); }; $('#v_se', w).onchange = () => se('coin'); }; return sheet('<h2 class="hd">せってい</h2><div class="bd"></div>', { cls: 'mid', on: { init: draw, tg: (b, w) => { conf[b.dataset.k] = !!b.dataset.v; apply(); draw(w); }, gd: b => { opt.seen.clear(); opt.onSeen(); b.textContent = 'つぎの番から出ます'; }, vw: b => { conf.view = b.dataset.v; apply(); location.reload(); }, sp: (b, w) => { conf.speed = +b.dataset.v; apply(); draw(w); } } }); };
+const settings = () => { const draw = w => { $('.bd', w).innerHTML = [['bgm', '音楽'], ['se', '効果音']].map(([k, n]) => `<div class="opt"><label for="v_${k}">${n}</label><input type="range" id="v_${k}" min="0" max="1" step=".1" value="${conf[k]}"></div>`).join('') + `<div class="opt"><label>ゲームの速さ</label><div class="seg">${[[1, 'ふつう'], [1.7, '急行'], [3, '特急']].map(([v, n]) => `<button data-a="sp" data-v="${v}" class="${conf.speed === v ? 'on' : ''}">${n}</button>`).join('')}</div></div>` + [['big', '文字の大きさ', 'ふつう', '大きい'], ['hold', 'できごとの説明', '自動で進む', 'タップで進む'], ['handoff', '1台で遊ぶときの交代画面', '出さない', '出す'], ['fx', '花火・紙ふぶき', '出さない', '出す']].map(([k, n, a, b]) => { const v = k === 'handoff' || k === 'fx' ? conf[k] !== false : !!conf[k]; return `<div class="opt"><label>${n}</label><div class="seg two"><button data-a="tg" data-k="${k}" data-v="" class="${v ? '' : 'on'}">${a}</button><button data-a="tg" data-k="${k}" data-v="1" class="${v ? 'on' : ''}">${b}</button></div></div>`; }).join('') + `<button class="btn sm wide" data-a="gd">はじめての手引きをもう一度出す</button>` + (document.body.dataset.scene === 'title' ? `<div class="opt"><label>地図の見た目（変えると読みこみなおします）</label><div class="seg two"><button data-a="vw" data-v="3d" class="${conf.view !== '2d' ? 'on' : ''}">3D</button><button data-a="vw" data-v="2d" class="${conf.view === '2d' ? 'on' : ''}">2D（かるい）</button></div></div>` : ''); for (const k of ['bgm', 'se']) $('#v_' + k, w).oninput = e => { conf[k] = +e.target.value; apply(); }; $('#v_se', w).onchange = () => se('coin'); }; return sheet('<h2 class="hd">せってい</h2><div class="bd"></div>', { cls: 'mid', on: { init: draw, tg: (b, w) => { conf[b.dataset.k] = !!b.dataset.v; apply(); draw(w); }, gd: b => { opt.seen.clear(); opt.onSeen(); b.textContent = 'つぎの番から出ます'; }, vw: b => { conf.view = b.dataset.v; apply(); location.reload(); }, sp: (b, w) => { conf.speed = +b.dataset.v; apply(); draw(w); } } }); };
 async function menu() {
   const s = stage.s, mine = s && !guest ? s.players.filter(p => stage.local(p.i)) : [];
   const r = await sheet(`<h2 class="hd">メニュー</h2><button class="btn wide" data-r="help">あそびかた</button><button class="btn wide" data-r="set">せってい（音・速さ）</button>${mine.map(p => `<button class="btn wide" data-r="a${p.i}">${esc(p.name)}：${p.auto ? '自分で操作する' : 'CPに代打してもらう'}</button>`).join('')}<button class="btn wide" data-r="quit">タイトルへもどる</button><p class="mt sm">${guest ? '進みぐあいは、部屋をつくった人の端末に保存されます' : '進みぐあいは、番がかわるたびに自動で保存されます'}</p>`, { cls: 'mid' });
-  if (r === 'help') sheet(HELP, { cls: 'full' }); else if (r === 'set') settings(); else if (r === 'quit') { if (await ask2(guest ? '部屋から出る？' : 'タイトルへもどる？', 'もどる')) quit(); }
+  if (r === 'help') sheet(HELP, { cls: 'full' }); else if (r === 'set') settings(); else if (r === 'quit') { if (await ask2(guest ? '部屋から出る？' : 'タイトルへもどる？<br><small>この番のはじめまで保存ずみ。「つづきから」で再開できます</small>', 'もどる')) quit(); }
   else if (r?.[0] === 'a') { const p = s.players[+r[1]]; p.auto = !p.auto; if (p.auto && s.pi === p.i) stage.stopAsk?.(); stage.hud(s); }
 }
 const click = (id, f) => $(id).addEventListener('click', () => { unlock(); se('tap'); f(); });

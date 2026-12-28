@@ -2,14 +2,15 @@
 import { TOWNS, SHOPS, REGIONS, OVERSEAS, CHARS, KINDS, TICKETS, SEAT_COLORS, SPACE, SEASONS, PREFS } from './data.js';
 import { NODES, distFrom } from './geo.js';
 import { face, typhoon, mark, nodeIcon, FEST, COIN } from './art.js';
-import { yen, assetsOf, incomeOf, shopIncome, shopValue, shopsOf, ranking, comboOf, shopPrice, upPrice, townOwner, seasonOf, monthName, prefsOf, LV_NAME, inPlay } from './engine.js';
+import { yen, assetsOf, incomeOf, shopIncome, shopValue, shopsOf, ranking, comboOf, shopPrice, upPrice, townOwner, seasonOf, monthName, prefsOf, LV_NAME, inPlay, MAX_YEARS } from './engine.js';
 import { moveAdvice, buyPreview, goals, skillOf } from './advice.js';
 import { se, bgm } from './audio.js';
+import { finale } from './finale.js';
 
 export const $ = (s, r = document) => r.querySelector(s);
 export const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 export const sleep = ms => new Promise(r => setTimeout(r, ms));
-export const opt = { speed: 1, hold: false, handoff: true, guide: true, seen: new Set(), onSeen() { } };
+export const opt = { speed: 1, fx: true, hold: false, handoff: true, guide: true, seen: new Set(), onSeen() { } };
 const ms = n => n / opt.speed;
 
 const TIC = id => { const t = TICKETS[id]; return `<div class="tic ${t.kind}"><i>${t.icon}</i><b>${t.name}</b></div>`; };
@@ -72,10 +73,11 @@ async function dice(e) {
 let fxRun = false; const bits = [];
 export function burst(n = 5, kind = 'fire') {
   const c = $('#fx'), g = c.getContext('2d'), W = c.width = innerWidth, H = c.height = innerHeight, col = ['#ffe14a', '#ff5a3c', '#6fe0ea', '#ff9fc4', '#9ae66e', '#fff'];
-  if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  if (!opt.fx) return;
   for (let k = 0; k < n; k++) setTimeout(() => {
     const x = W * (.12 + Math.random() * .76), y = H * (.12 + Math.random() * .36), q = col[Math.floor(Math.random() * 6)];
-    if (kind === 'fire') { se('boom'); for (let i = 0; i < 44; i++) { const a = i / 44 * 6.283, v = 90 + Math.random() * 130; bits.push({ x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, l: 1.3, c: i % 3 ? q : '#fff', r: 3 }); } }
+    if (kind === 'big') { se('boom'); for (let i = 0; i < 90; i++) { const a = i / 30 * 6.283, v = [110, 200, 290][i / 30 | 0] * (.92 + Math.random() * .16); bits.push({ x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, l: 1.7, c: i < 30 ? '#fff' : i < 60 ? q : '#ffe14a', r: 4.5 }); } }
+    else if (kind === 'fire') { se('boom'); for (let i = 0; i < 44; i++) { const a = i / 44 * 6.283, v = 90 + Math.random() * 130; bits.push({ x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, l: 1.3, c: i % 3 ? q : '#fff', r: 3 }); } }
     else for (let i = 0; i < 26; i++) bits.push({ x: Math.random() * W, y: -20 - Math.random() * 120, vx: (Math.random() - .5) * 60, vy: 120 + Math.random() * 160, l: 3.4, c: col[i % 6], r: 5, conf: 1 });
   }, k * 260 / opt.speed);
   if (fxRun) return; fxRun = true; let last = performance.now(), idle = 0;
@@ -145,7 +147,8 @@ export class Stage {
       case 'news': this.hud(s); se('month'); await pop(`<div class="news"><h2>列島しんぶん</h2><p>${esc(e.text)}</p>${e.gains?.some(v => v) ? `<ul>${s.players.map(p => e.gains[p.i] ? `<li>${face(p.ch, p.i, 'happy')}<b>＋${yen(e.gains[p.i])}</b></li>` : '').join('')}</ul>` : ''}${e.ids ? `<ul>${s.players.map(p => `<li>${face(p.ch, p.i, 'happy')}<b>${e.gifts?.[p.i] ?? TICKETS[e.ids[p.i]].name}</b></li>`).join('')}</ul>` : ''}</div>`, { time: 2500, hold: opt.hold }); break;
       case 'settle': this.hud(s); bgm('title'); await this.settle(e, s); break;
       case 'skill': this.hud(s); await pop(`<div class="small sk">${face(pl.ch, e.p, 'happy')}<p><b>得意わざ</b>${esc(e.text)}</p></div>`, { time: 1100 }); break;
-      case 'final': bgm('fest'); await this.final(e.res, s); break;
+      case 'final': this.extended = false; this.hud(s); await finale(e.res, s, () => on() && !this.extended); break;
+      case 'extend': this.hud(s); se('whistle'); burst(3, 'conf'); await pop(`<div class="open"><h1>旅はつづく！</h1><p>あと${e.n}年、${s.cfg.years}年目まで走ります</p><div class="faces">${s.players.map(p => `<span>${face(p.ch, p.i, 'happy')}<small>${esc(p.name)}</small></span>`).join('')}</div></div>`, { time: 2600 }); break;
     }
     if (on() && !['move', 'warp', 'typhoonMove'].includes(e.t)) M.syncTy(s);
   }
@@ -159,11 +162,14 @@ export class Stage {
     await sheet(`<h2 class="hd">${e.year}年目のけっさん</h2>${this.chart(s)}<div class="tbl">${e.rank.map((i, k) => { const p = s.players[i]; return `<div class="ln" style="--c:${SEAT_COLORS[i]}"><b class="no">${k + 1}</b><span>${face(p.ch, i, k ? 'n' : 'happy')}</span><div><small>${esc(p.name)}社長</small><b>${yen(e.assets[i])}</b></div><em>お店の収益<b>＋${yen(e.inc[i])}</b></em></div>`; }).join('')}</div><button class="btn red wide" data-r="1">つぎへ</button>`, { cls: 'full', close: false, on: { init: (w, d) => { if (this.autoNext()) setTimeout(() => d(1), ms(this.autoNext())); } } });
   }
   autoNext() { return this.net ? 9000 : this.s.players.some(p => this.mine(p.i)) ? 0 : 2500; }
-  async final(r, s) {
-    for (const a of r.awards) if (a.who.length && !this.ended.has(s)) { se('bigcoin'); await pop(`<div class="gold"><small>${a.why}</small><h1>${a.name}</h1><div class="faces">${a.who.map(i => `<span>${face(s.players[i].ch, i, 'happy')}<small>${esc(s.players[i].name)}</small></span>`).join('')}</div><p class="pz">賞金<b>${yen(a.v)}</b></p></div>`, { time: 2600 }); }
-    if (this.ended.has(s)) return;
-    burst(12); se('fanfare'); const b0 = [...r.rank].sort((a, b) => r.base[b] - r.base[a]), was = b0.indexOf(r.rank[0]);
-    await sheet(`<h2 class="hd">さいしゅう結果</h2><div class="champ">${face(s.players[r.rank[0]].ch, r.rank[0], 'happy')}<h1>${esc(s.players[r.rank[0]].name)}社長の優勝！</h1>${was > 0 ? `<p class="flip">決算${was + 1}位から、賞金で大逆転！</p>` : ''}</div>${this.chart(s)}<div class="tbl">${r.rank.map((i, k) => { const p = s.players[i]; return `<div class="ln" style="--c:${SEAT_COLORS[i]}"><b class="no">${k + 1}</b><span>${face(p.ch, i, k ? 'n' : 'happy')}</span><div><small>${esc(p.name)}社長</small><b>${yen(r.total[i])}</b><small class="br">決算 ${yen(r.base[i])}${r.total[i] > r.base[i] ? ` ＋ 賞金 ${yen(r.total[i] - r.base[i])}` : ''}</small></div><em>一番乗り<b>${p.arrive}回</b> スタンプ<b>${p.stamps.length}</b></em></div>`; }).join('')}</div><button class="btn red wide" data-r="1">タイトルへもどる</button>`, { cls: 'full', close: false });
+  hostLeft() { $('.extwait')?.remove(); }
+  // 最終結果の表。のばす年数を返す（終わるなら 0）。wait=通信で参加している側は、部屋をつくった人が決めるのを待つ
+  async results(r, s, wait = false) {
+    if (this.ended.has(s) || this.extended) return 0;
+    this.hud(s); const b0 = [...r.rank].sort((a, b) => r.base[b] - r.base[a]), was = b0.indexOf(r.rank[0]), room = MAX_YEARS - s.cfg.years, ys = [1, 3, 5, 10, 20, 50].filter(n => n <= room);
+    const more = wait ? '<p class="mt extwait">部屋をつくった人が年数をのばすと、このまま続きがはじまります</p>' : ys.length ? `<div class="ext"><h3>まだまだ走る？</h3><p class="mt">いまの会社のまま、年数をのばせます。賞金も受け取れます。</p><div class="seg">${ys.map(n => `<button data-r="${n}">＋${n}年</button>`).join('')}</div></div>` : '';
+    const a = await sheet(`<h2 class="hd">さいしゅう結果<small>${s.cfg.years}年間</small></h2><div class="champ">${face(s.players[r.rank[0]].ch, r.rank[0], 'happy')}<h1>${esc(s.players[r.rank[0]].name)}社長の優勝！</h1>${was > 0 ? `<p class="flip">決算${was + 1}位から、賞金で大逆転！</p>` : ''}</div>${more}${this.chart(s)}<div class="tbl">${r.rank.map((i, k) => { const p = s.players[i]; return `<div class="ln" style="--c:${SEAT_COLORS[i]}"><b class="no">${k + 1}</b><span>${face(p.ch, i, k ? 'n' : 'happy')}</span><div><small>${esc(p.name)}社長</small><b>${yen(r.total[i])}</b><small class="br"><i>決算 ${yen(r.base[i])}</i>${r.total[i] > r.base[i] ? ` <i>＋賞金 ${yen(r.total[i] - r.base[i])}</i>` : ''}</small></div><em>一番乗り<b>${p.arrive}回</b> スタンプ<b>${p.stamps.length}</b></em></div>`; }).join('')}</div><button class="btn red wide" data-r="0">${wait ? 'タイトルへもどる' : 'ここで終わる'}</button>${wait || !ys.length ? '' : '<p class="mt sm">あとからでも、タイトルの「つづきから」で年数をのばせます（新しくはじめるまで残ります）</p>'}`, { cls: 'full', close: false, on: { init: (w, d) => { this.endResults = () => d(null); } } });
+    this.endResults = null; return +a || 0;
   }
 
   // ---- 社長に聞く ----

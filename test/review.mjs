@@ -123,12 +123,12 @@ test('通信対戦の結果が届いた後は、部屋が閉じても最後ま�
   const src = readFileSync(new URL('../web/js/main.js', import.meta.url), 'utf8');
   const run = src.slice(src.indexOf('function guestRun('), src.indexOf('// ---- 設定とメニュー'));
   let exit = 0, finish, msg = 0;
-  const g = {}, stage = { play: () => new Promise(r => finish = r), hud() {} };
+  const g = {}, stage = { play: () => new Promise(r => finish = r), hud() {}, results: async () => 0 };
   const init = Function('guest','stage','map','scene','bgm','netBadge','opt','quit','sheet', run + '\nreturn guestRun;');
   const noop = () => {};
   init(g,stage,{ sync: noop, lookNode: noop },noop,noop,noop,{ speed: 1 },() => exit++,() => msg++)(g);
   const s = state(); g.onMsg({ t: 'go', you: 1, s }); g.onMsg({ t: 'ev', e: { t: 'final' }, s });
-  g.onMsg({ t: 'bye' }); const early = exit; finish(); await Promise.resolve();
+  g.onMsg({ t: 'bye' }); const early = exit; finish(); await new Promise(r => setTimeout(r));
   assert.deepEqual([early,exit,msg], [0,1,0]);
 });
 test('きっぷ満杯時のおすそわけは受け取りでなく換金と伝える', async () => {
