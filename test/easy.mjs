@@ -1,6 +1,6 @@
 // 遊びやすさの画面をひととおり撮る: node test/easy.mjs 幅 高さ 出力 [big]
 import {serve,browser,sleep} from './cdp.mjs';import fs from 'node:fs';
-const [,,W=390,H=844,out='easy',big='']=process.argv,s=await serve(),b=await browser(),p=await b.page(s.url+'/web/index.html#hq',{w:+W,h:+H,dpr:1});fs.mkdirSync('shots/'+out,{recursive:true});let k=0;
+const [,,W=390,H=844,out='easy',big='']=process.argv,s=await serve(),b=await browser(),p=await b.page(s.url+'/web/index.html#hq',{w:+W,h:+H,dpr:+process.env.DPR||1});fs.mkdirSync('shots/'+out,{recursive:true});let k=0;
 const shot=async n=>{await sleep(450);await p.shot(`shots/${out}/${String(k++).padStart(2,'0')}_${n}.png`)},top=`[...document.querySelectorAll('.mask:not(.out)')].at(-1)`;
 await sleep(1200);await p.ev(`localStorage.setItem('gatagoto.conf',JSON.stringify({bgm:0,se:0,speed:3,big:${!!big}}))`);await p.c('Page.reload');await sleep(2500);
 await p.click('#new');await shot('setup');await p.click('[data-a=ch]');await shot('pick');await p.ev(top+`.querySelector('.x').click()`);await sleep(300);await p.ev(top+`.querySelector('.x').click()`);await sleep(300);
