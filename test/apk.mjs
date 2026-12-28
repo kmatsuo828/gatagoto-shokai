@@ -1,0 +1,9 @@
+// APKの中のファイルだけを、アプリと同じ名前の探し方で配って遊べるか: node test/apk.mjs [APK]
+import http from 'node:http';import fs from 'node:fs';import zlib from 'node:zlib';import {browser,sleep} from './cdp.mjs';
+const d=fs.readFileSync(process.argv[2]||'dist/gatagoto-shokai.apk'),e=d.lastIndexOf('PK\x05\x06',undefined,'latin1'),F=new Map();let o=d.readUInt32LE(e+16);
+for(let i=d.readUInt16LE(e+10);i>0;i--){const n=d.readUInt16LE(o+28),name=d.toString('utf8',o+46,o+46+n),L=d.readUInt32LE(o+42),z=d.readUInt32LE(o+20),a=L+30+d.readUInt16LE(L+26)+d.readUInt16LE(L+28),raw=d.subarray(a,a+z);F.set(name,()=>d.readUInt16LE(L+8)?zlib.inflateRawSync(raw):raw);o+=46+n+d.readUInt16LE(o+30)+d.readUInt16LE(o+32)}
+const T={html:'text/html',js:'text/javascript',css:'text/css',png:'image/png',webmanifest:'application/manifest+json'},miss=[];
+const s=http.createServer((q,a)=>{const p=new URL(q.url,'http://x').pathname,f='assets/web/'+(p==='/'?'index.html':p.slice(1)),g=F.get(f);if(!g){miss.push(f);a.writeHead(404);return a.end()}a.writeHead(200,{'content-type':(T[f.split('.').pop()]||'text/plain')+';charset=utf-8'});a.end(g())}).listen(0,'127.0.0.1');await new Promise(r=>s.on('listening',r));
+const b=await browser(),p=await b.page(`http://127.0.0.1:${s.address().port}/index.html`,{w:412,h:915,dpr:1});await sleep(3500);
+const up=await p.ev(`!!window.__gtg&&!!window.__gtg.map.R`);console.log('起動',up,'見つからないファイル',miss.filter(x=>!/favicon/.test(x)));if(!up){await b.close();process.exit(1)}
+await p.click('#new');await sleep(400);await p.click('.go');await p.until(`!!document.querySelector('.coach')`,25000);await p.ev(`document.querySelector('.coach~.row .ok').click()`);await p.until(`!!document.querySelector('#btnDice').onclick`);await p.click('#btnDice');await p.until(`!!document.querySelector('.coach')`,20000);console.log('サイコロまで遊べた・エラー',p.errs);await b.close();process.exit(0)
