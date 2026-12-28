@@ -116,7 +116,14 @@ export class Map3D extends MapView {
     this.tk = []; this.fg = new THREE.Group(); const f = this.mesh(MD.festGeo()); f.scale.setScalar(1.05); this.fg.add(f); this.halo = new THREE.Mesh(new THREE.TorusGeometry(4, .22, 8, 40).rotateX(Math.PI / 2), new THREE.MeshBasicMaterial({ color: '#ffe14a', transparent: true })); this.fg.add(this.halo); this.scene.add(this.fg);
     this.beam = new THREE.Mesh(new THREE.CylinderGeometry(2.6, 3.4, 40, 24, 1, true), new THREE.MeshBasicMaterial({ color: '#fff2a0', transparent: true, opacity: .16, side: THREE.DoubleSide, depthWrite: false })); this.beam.position.y = 20; this.fg.add(this.beam);
     this.tyG = new THREE.Group(); this.tyB = this.mesh(MD.tyBody(1)); this.tyS = this.mesh(MD.tySwirl(1)); this.tyG.add(this.tyB, this.tyS); this.scene.add(this.tyG); this.tyLv = 1;
-    this.rings = Array.from({ length: 64 }, () => { const m = new THREE.Mesh(new THREE.TorusGeometry(3, .32, 8, 32).rotateX(Math.PI / 2), new THREE.MeshBasicMaterial({ color: '#ffe14a' })), b = new THREE.Mesh(new THREE.CylinderGeometry(2.6, 2.6, 7, 20, 1, true), new THREE.MeshBasicMaterial({ color: '#ffe14a', transparent: true, opacity: .22, side: THREE.DoubleSide, depthWrite: false })); b.position.y = 3.5; m.add(b); m.visible = false; this.scene.add(m); return m; });
+    this.rings = [];
+    const ring = new THREE.TorusGeometry(3, .32, 8, 32).rotateX(Math.PI / 2);
+    const beam = new THREE.CylinderGeometry(2.6, 2.6, 7, 20, 1, true);
+    this.addRing = () => {
+      const m = new THREE.Mesh(ring, new THREE.MeshBasicMaterial({ color: '#ffe14a' }));
+      const b = new THREE.Mesh(beam, new THREE.MeshBasicMaterial({ color: '#ffe14a', transparent: true, opacity: .22, side: THREE.DoubleSide, depthWrite: false }));
+      b.position.y = 3.5; m.add(b); this.scene.add(m); this.rings.push(m);
+    };
     this.puffs = Array.from({ length: 22 }, () => { const m = new THREE.Mesh(new THREE.IcosahedronGeometry(.6, 1), new THREE.MeshLambertMaterial({ color: '#fff', transparent: true })); m.visible = false; this.scene.add(m); return { m, l: 0 }; }); this.puffT = 0;
     this.cur = this.mesh(new THREE.ConeGeometry(.8, 1.5, 4).rotateX(Math.PI), new THREE.MeshBasicMaterial({ color: RED0 }), false, false); this.scene.add(this.cur);
     this.clouds = Array.from({ length: 9 }, (_, i) => { const g = new THREE.Group(), m = new THREE.MeshLambertMaterial({ color: '#fff', transparent: true, opacity: .93 }); for (const [x, y, z, r] of [[0, 0, 0, 5], [5, -.8, .8, 3.8], [-5, -.7, 0, 3.6], [1.5, 1.8, -1.6, 3.8]]) { const q = new THREE.Mesh(new THREE.IcosahedronGeometry(r, 1), m); q.scale.y = .62; q.position.set(x, y, z); g.add(q); } g.userData = { x: (i * 97) % 660, z: (i * 173 + 60) % 640, v: 1.4 + i % 3 }; this.scene.add(g); return g; });
@@ -202,7 +209,9 @@ export class Map3D extends MapView {
   }
   onTown(T) { return TOWNS.some(t => Math.abs(NODES[t.i].x - T.x) < 26 && Math.abs(NODES[t.i].y - T.y) < 26); }
   updTy(t, z, lod) { const s = this.s, G = this.tyG; G.visible = this.ty.show && !this.demo; if (!G.visible) return; const lv = s.ty.lv, on = s.ty.on, k = (lod ? .36 / z : 1) * (1 + (lv - 1) * .24); if (this.tyLv !== lv) { this.tyLv = lv; this.tyB.geometry = MD.tyBody(lv); this.tyS.geometry = MD.tySwirl(lv); } const b = on >= 0 && this.tk[on]; if (b) G.position.set(b.G.position.x + 1.9 * k, b.G.position.y + (7.4 + lv * .3) * (lod ? k : 1), b.G.position.z - .6); else G.position.set(this.ty.x * U, LH + 3.6 * k, this.ty.y * U); G.position.y += Math.sin(t * 2.4) * .35; G.position.x += Math.sin(t * 1.7) * .4; G.scale.setScalar(k * (b ? .82 : 1.12)); this.tyB.rotation.set(0, this.yaw + Math.sin(t * 1.3) * .3, Math.sin(t * 3) * .08); this.tyS.rotation.y = -t * (4 + lv * 2); }
-  updHi(t, z) { const a = this.hi ? [...this.hi.keys()] : [], k = Math.max(1, .42 / z), p = 1 + Math.sin(t * 6) * .06; this.rings.forEach((m, j) => { const i = a[j]; m.visible = i != null; if (i == null) return; const n = NODES[i], sel = i === this.sel; m.position.set(n.x * U, this.ny(i) + 1, n.y * U); m.scale.set(p * k * (n.town >= 0 ? 1.28 : .98), sel ? 1.6 : 1, p * k * (n.town >= 0 ? 1.28 : .98)); const c = i === this.fest ? '#ff5a3c' : sel ? '#ffffff' : '#ffe14a'; m.material.color.set(c); m.children[0].material.color.set(c); m.children[0].material.opacity = sel ? .45 : .22; }); }
+  updHi(t, z) {
+    while (this.rings.length < (this.hi?.size ?? 0)) this.addRing();
+    const a = this.hi ? [...this.hi.keys()] : [], k = Math.max(1, .42 / z), p = 1 + Math.sin(t * 6) * .06; this.rings.forEach((m, j) => { const i = a[j]; m.visible = i != null; if (i == null) return; const n = NODES[i], sel = i === this.sel; m.position.set(n.x * U, this.ny(i) + 1, n.y * U); m.scale.set(p * k * (n.town >= 0 ? 1.28 : .98), sel ? 1.6 : 1, p * k * (n.town >= 0 ? 1.28 : .98)); const c = i === this.fest ? '#ff5a3c' : sel ? '#ffffff' : '#ffe14a'; m.material.color.set(c); m.children[0].material.color.set(c); m.children[0].material.opacity = sel ? .45 : .22; }); }
 
   // 文字は3Dの上に重ねて描く（いつもくっきり読める）
   overlay(t, dt, z, lod) {
