@@ -198,11 +198,16 @@ function setAuto(i, on) {
   const s = game?.s, p = s?.players[i]; if (!p || p.auto === on) return; p.auto = on;
   if (on && s.pi === i) stage.stopAsk?.(); stage.hud(s); if (!on) toast(s.pi === i ? `${p.name}社長を自分で操作します` : `つぎの${p.name}社長の番から、自分で操作します`);
 }
-$('#autoOff').addEventListener('click', e => { const b = e.target.closest('[data-p]'); if (b) { se('tap'); setAuto(+b.dataset.p, false); } });
+$('#autoOff').addEventListener('click', e => { const b = e.target.closest('[data-p]'); if (b) { se('tap'); b.dataset.p === 'pick' ? takeCpu() : setAuto(+b.dataset.p, false); } });
+// 「だれと行く？」でCPにした席を、途中から人の操作に替える。もどす時は、メニューの「CPに代打してもらう」
+async function takeCpu() {
+  const g = game, s = g?.s; if (!s) return; const r = await sheet(`<h2 class="hd">どの社長を自分で操作する？</h2>${s.players.filter(p => p.kind === 'cpu').map(p => `<button class="btn wide" data-r="${p.i}">${esc(p.name)}社長</button>`).join('')}`, { cls: 'mid stay' });
+  if (r == null || game !== g) return; const p = s.players[+r]; p.kind = 'human'; p.auto = true; setAuto(p.i, false);
+}
 async function menu() {
   const s = stage.s, mine = s && !guest ? s.players.filter(p => stage.local(p.i)) : [];
-  const r = await sheet(`<h2 class="hd">メニュー</h2><button class="btn wide" data-r="help">あそびかた</button><button class="btn wide" data-r="set">せってい（音・速さ・ルール）</button>${mine.map(p => `<button class="btn wide" data-r="a${p.i}">${esc(p.name)}：${p.auto ? '自分で操作する' : 'CPに代打してもらう'}</button>`).join('')}<button class="btn wide" data-r="quit">タイトルへもどる</button><p class="mt sm">${guest ? '進みぐあいは、部屋をつくった人の端末に保存されます' : '進みぐあいは、番がかわるたびに自動で保存されます'}</p>`, { cls: 'mid stay' });
-  if (r === 'help') sheet(HELP, { cls: 'full stay' }); else if (r === 'set') settings(); else if (r === 'quit') { if (await ask2(guest ? '部屋から出る？' : 'タイトルへもどる？<br><small>この番のはじめまで保存ずみ。「つづきから」で再開できます</small>', 'もどる')) quit(); }
+  const r = await sheet(`<h2 class="hd">メニュー</h2><button class="btn wide" data-r="help">あそびかた</button><button class="btn wide" data-r="set">せってい（音・速さ・ルール）</button>${mine.map(p => `<button class="btn wide" data-r="a${p.i}">${esc(p.name)}：${p.auto ? '自分で操作する' : 'CPに代打してもらう'}</button>`).join('')}${s && !guest && s.players.some(p => p.kind === 'cpu') ? '<button class="btn wide" data-r="cpu">CPの社長を自分で操作する</button>' : ''}<button class="btn wide" data-r="quit">タイトルへもどる</button><p class="mt sm">${guest ? '進みぐあいは、部屋をつくった人の端末に保存されます' : '進みぐあいは、番がかわるたびに自動で保存されます'}</p>`, { cls: 'mid stay' });
+  if (r === 'help') sheet(HELP, { cls: 'full stay' }); else if (r === 'set') settings(); else if (r === 'cpu') takeCpu(); else if (r === 'quit') { if (await ask2(guest ? '部屋から出る？' : 'タイトルへもどる？<br><small>この番のはじめまで保存ずみ。「つづきから」で再開できます</small>', 'もどる')) quit(); }
   else if (r?.[0] === 'a') setAuto(+r[1], !s.players[+r[1]].auto);
 }
 const click = (id, f) => $(id).addEventListener('click', () => { unlock(); se('tap'); f(); });

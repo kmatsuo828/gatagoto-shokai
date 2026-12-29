@@ -105,9 +105,9 @@ export class Stage {
   }
   // 代打中は、演出の間でも1回押せば自分の操作に戻せるボタンを出しておく
   autoBtn(s) {
-    const box = $('#autoOff'), me = s && !s.over ? s.players.filter(p => p.auto && this.local?.(p.i)) : [], k = me.map(p => p.i).join();
+    const box = $('#autoOff'), me = s && !s.over ? s.players.filter(p => p.auto && this.local?.(p.i)) : [], none = s && !s.over && this.local && !s.players.some(p => this.local(p.i)), k = none ? 'pick' : me.map(p => p.i).join();
     box.hidden = !k; if (box.dataset.k === k) return; box.dataset.k = k;
-    box.innerHTML = me.map(p => `<button class="btn red" data-p="${p.i}"><small>${esc(p.name)}社長はCPが代打中</small>自分で操作する</button>`).join('');
+    box.innerHTML = none ? '<button class="btn red" data-p="pick"><small>CPだけで進んでいます</small>自分で操作する</button>' : me.map(p => `<button class="btn red" data-p="${p.i}"><small>${esc(p.name)}社長はCPが代打中</small>自分で操作する</button>`).join('');
   }
   // 演出 → 札。演出はタップで飛ばせる。ゲームが終わっていたら何も出さない
   async show(kind, d, lead, on, card) {
