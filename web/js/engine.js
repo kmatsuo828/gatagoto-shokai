@@ -2,17 +2,19 @@
 import { CHARS, KINDS, TOWNS, SHOPS, REGIONS, OVERSEAS, PREFS, TICKETS, MAX_TICKETS, GAIN_TEXT, LOSS_TEXT, NEWS } from './data.js';
 import { NODES, distFrom, reach, nextOf } from './geo.js';
 import { cpuAnswer } from './ai.js';
+import { evLevel, EV_RATE, ECO, ecoOf, MORE_NEWS, SURPRISE, TOWN_EVENTS, parseFx, BET_WIN, BET_LOSE } from './events.js';
 
 export const SAVE_VERSION = 1, MAX_YEARS = 999;
 const ticketCash = id => Math.round(TICKETS[id].price / 2);
 export const LV_MULT = [1, 1.7, 2.6];
 export const LV_NAME = ['', '増築', '大繁盛'];
+const ALL_NEWS = [...NEWS, ...MORE_NEWS];
 const ISLES = TOWNS.filter(t => t.region === 'islands');
 
 export function newState(cfg) {
   return {
     v: SAVE_VERSION, rng: (cfg.seed ?? Math.floor(Math.random() * 2 ** 31)) >>> 0,
-    cfg: { years: cfg.years, world: !!cfg.world, typhoon: cfg.typhoon !== false, skill: cfg.skill === true, combo: cfg.combo === true },
+    cfg: { years: cfg.years, world: !!cfg.world, typhoon: cfg.typhoon !== false, skill: cfg.skill === true, combo: cfg.combo === true, events: evLevel({ cfg }) },
     year: 1, month: 0, pi: 0, fest: -1, festNo: 0, festDist: 12, over: false,
     players: cfg.players.map((p, i) => ({
       i, name: p.name, ch: p.ch, kind: p.kind, lv: p.lv || 2, auto: false, cash: 10000, pos: 0, prev: -1,
@@ -26,6 +28,8 @@ export function newState(cfg) {
 export const seasonOf = m => Math.floor(m / 3);            // 0=4月
 export const monthName = m => ((m + 3) % 12) + 1;
 export const yearScale = s => 1 + (s.year - 1) * 0.3;
+// 突発イベントのお金は、会社が育つほど大きくする（長い年数でも手ごたえが残るように）
+export const evScale = s => Math.max(yearScale(s), s.players.reduce((a, p) => a + incomeOf(s, p.i), 0) / s.players.length / 50000);
 export const inPlay = (s, t) => s.cfg.world || !TOWNS[t].abroad;
 export const townOwner = (s, t) => {
   const o = s.own[TOWNS[t].shops[0]];
@@ -33,8 +37,8 @@ export const townOwner = (s, t) => {
 };
 export const skillId = (s, pi) => s.cfg.skill === true ? CHARS[s.players[pi]?.ch]?.id : null;
 export const shopPrice = (s, pi, i, bargain = false) =>
-  Math.round(SHOPS[i].price * (skillId(s, pi) === 'fox' ? 97 : 100) / (bargain ? 200 : 100));
-export const upPrice = (s, pi, i) => Math.round(upCost(s, i) * (skillId(s, pi) === 'monkey' ? 80 : 100) / 100);
+  Math.round(SHOPS[i].price * (skillId(s, pi) === 'fox' ? 97 : 100) * (ecoOf(s)?.price ?? 100) / (bargain ? 20000 : 10000));
+export const upPrice = (s, pi, i) => Math.round(upCost(s, i) * (skillId(s, pi) === 'monkey' ? 80 : 100) * (ecoOf(s)?.price ?? 100) / 10000);
 export const stampValue = (s, pi) => Math.round((skillId(s, pi) === 'crane' ? 600 : 300) * yearScale(s));
 export const PREF_STEPS = [10, 20, 30, 40, 47], ISLE_STEPS = [3, 7, 11, 15];
 
@@ -154,7 +158,8 @@ export class Game {
     s.fest = this.pick(c).i; s.festNo++;
     s.festDist = Math.round(avg[s.fest]);
   }
-  prize() { return Math.round((9000 + this.s.festDist * 700) * yearScale(this.s) / 100) * 100; }
+  prize() { return Math.round((9000 + this.s.festDist * 700) * yearScale(this.s) * (ecoOf(this.s)?.prize ?? 100) / 10000) * 100; }
+  amt(n) { return Math.round(n * evScale(this.s)) * 100; }
 
   give(p, id) { if (p.tickets.length < MAX_TICKETS) { p.tickets.push(id); return true; } p.cash += ticketCash(id); return false; }
   gift(p, id) {
@@ -171,9 +176,11 @@ export class Game {
     const s = this.s, p = this.p;
     await this.emit('turn', { p: p.i });
     if (p.stop > 0) { p.stop--; await this.emit('msg', { p: p.i, icon: '休', text: `${p.name}社長は、ひとやすみ中…`, tone: 'bad' }); return; }
-    let bargain = false, dice = null, moved = false, used = false;
+    if (this.luck('own')) await this.surprise(p);
+    const lock = p.lock > 0; if (lock) p.lock--;
+    let bargain = false, dice = null, moved = false, used = lock;
     for (let guard = 0; guard < 4; guard++) {
-      const a = await this.ask(p, { k: 'main', used }) || { roll: 1 };
+      const a = await this.ask(p, { k: 'main', used, ...(lock ? { lock } : {}) }) || { roll: 1 };
       if (a.t == null || used || !p.tickets.includes(a.t) || !this.validTicket(p, a)) break;
       used = true;
       p.tickets.splice(p.tickets.indexOf(a.t), 1);
@@ -191,6 +198,7 @@ export class Game {
       if (!fixed && skill === 'rabbit' && vals.length === 1 && n === 1) {
         n = 2; knack = 'ひとっとびで1が2に！';
       }
+      if (dice?.add) n += dice.add;
       if (p.slow > 0) {
         p.slow--;
         if (!fixed) { n = Math.max(1, Math.ceil(n / 2)); halved = true; }
@@ -198,7 +206,11 @@ export class Game {
       if (!fixed && skill === 'frog' && NODES[p.pos].sea) {
         n++; knack = '波乗りで1マスおまけ！';
       }
-      await this.emit('dice', { p: p.i, vals, n, halved, fixed });
+      const notes = dice?.add ? [`追い風＋${dice.add}`] : [];
+      if (!fixed && p.boost?.n > 0) { n += p.boost.add; notes.push(`絶好調＋${p.boost.add}`); if (--p.boost.n <= 0) p.boost = null; }
+      const ed = fixed ? 0 : ecoOf(s)?.dice || 0;
+      if (ed) { n = Math.max(1, n + ed); notes.push(`${ecoOf(s).name}${ed > 0 ? '＋' + ed : '−' + -ed}`); }
+      await this.emit('dice', { p: p.i, vals, n, halved, fixed, ...(notes.length ? { note: notes.join('　') } : {}) });
       if (knack) await this.emit('skill', { p: p.i, text: knack });
       const opts = reach(p.pos, n, s.fest, s.cfg.world), keys = [...opts.keys()];
       let to = keys.length === 1 ? keys[0] : (await this.ask(p, { k: 'move', n, opts: keys, bargain }))?.to;
@@ -214,6 +226,7 @@ export class Game {
     const T = TICKETS[a.t];
     if (T.arg === 'foe') return Number.isInteger(a.arg) && a.arg !== p.i && !!this.s.players[a.arg];
     if (T.arg === 'num') return Number.isInteger(a.arg) && a.arg >= 1 && a.arg <= 6;
+    if (T.arg === 'num2') return Number.isInteger(a.arg) && a.arg >= 7 && a.arg <= 12;
     if (T.arg === 'region') return typeof a.arg === 'string' && Object.hasOwn(REGIONS, a.arg) && (this.s.cfg.world || !OVERSEAS.includes(a.arg));
     return true;
   }
@@ -221,13 +234,59 @@ export class Game {
   async useTicket(p, a) {
     const s = this.s, foe = TICKETS[a.t].arg === 'foe' ? s.players[a.arg] : null;
     const say = (q, icon, text, tone = 'good') => this.emit('msg', { p: q.i, icon, text, tone });
-    if (foe && foe.guard > 0) { foe.guard--; await say(foe, '守', `風よけお守りが光った！ ${foe.name}社長は、きっぷをはねかえした！`); return {}; }
+    if (foe && TICKETS[a.t].kind === 'foe' && foe.guard > 0) { foe.guard--; await say(foe, '守', `風よけお守りが光った！ ${foe.name}社長は、きっぷをはねかえした！`); return {}; }
     const others = ts => ts.filter(t => inPlay(s, t.i) && t.i !== p.pos && t.i !== s.fest);
     switch (a.t) {
       case 'dice2': return { dice: { n: 2 } };
       case 'dice3': return { dice: { n: 3 } };
       case 'dice4': return { dice: { n: 4 } };
-      case 'exact': return { dice: { fixed: a.arg } };
+      case 'dice5': return { dice: { n: 5 } };
+      case 'plus3': return { dice: { n: 1, add: 3 } };
+      case 'exact': case 'exact2': return { dice: { fixed: a.arg } };
+      case 'stampgo': case 'home': case 'onsengo': {
+        const d = distFrom(p.pos, s.cfg.world), ok = others(TOWNS); let c;
+        if (a.t === 'onsengo') c = NODES.filter(n => n.type === 'onsen' && n.i !== p.pos && d[n.i] < 900).map(n => n.i);
+        else c = ok.filter(t => a.t === 'home' ? t.shops.some(i => s.own[i] === p.i) : !p.stamps.includes(t.i)).map(t => t.i);
+        if (!c.length) c = ok.map(t => t.i);
+        await this.warp(p, a.t === 'home' ? this.pick(c) : c.sort((x, y) => d[x] - d[y] || x - y)[0]); return { moved: true };
+      }
+      case 'ainori': await this.warp(p, foe.pos); return { moved: true };
+      case 'maeiwai': p.fes = 1; await say(p, '樽', 'たる酒をパカーン！ 次のお祭りの賞金が1.5倍になる！'); return {};
+      case 'hoken': p.safe = 3; await say(p, '保', '保険に入った！ お金がへるできごとを3回までふせぐ。'); return {};
+      case 'oil': p.boost = { n: 3, add: 2 }; await say(p, '油', '車輪がするする回る！ このあと3回、進む数が＋2！'); return {};
+      case 'fukubiki': await this.draw(p); return {};
+      case 'renew': {
+        const n = Math.min(MAX_TICKETS, p.tickets.length + 1); p.tickets = Array.from({ length: n }, () => this.randTicket());
+        await say(p, '換', `きっぷが${n}枚、ぜんぶ新しくなった！`); return {};
+      }
+      case 'festmove': this.newFest(); await this.emit('fest', { town: s.fest, prize: this.prize() }); return {};
+      case 'tsuhan': {
+        const c = regionTowns(a.arg).filter(t => inPlay(s, t.i)).flatMap(t => t.shops).filter(i => s.own[i] < 0 && shopPrice(s, p.i, i) <= p.cash);
+        if (!c.length) { await say(p, '電', '買えるお店が見つからなかった…', 'bad'); return {}; }
+        const i = c.sort((x, y) => shopIncome(s, y) - shopIncome(s, x) || x - y)[0], t = SHOPS[i].town, v = shopPrice(s, p.i, i);
+        p.cash -= v; s.own[i] = p.i; await say(p, '電', `${TOWNS[t].name}の「${SHOPS[i].name}」を電話一本${yen(v)}で買った！`);
+        if (townOwner(s, t) === p.i) await this.emit('mono', { p: p.i, town: t }); return {};
+      }
+      case 'noren3': {
+        const c = shopsOf(s, p.i).filter(i => s.lv[i] < 2).sort((x, y) => SHOPS[y].price - SHOPS[x].price), up = [];
+        while (c.length && up.length < 3) up.push(...c.splice(this.int(0, Math.min(c.length - 1, 4)), 1));
+        up.forEach(i => { s.lv[i]++; });
+        await say(p, '栄', up.length ? `${up.map(i => '「' + SHOPS[i].name + '」').join('')}が大きくなった！` : '大きくできるお店がなかった…', up.length ? 'good' : 'bad'); return {};
+      }
+      case 'steal': {
+        if (!foe.tickets.length) { await say(foe, '貰', `${foe.name}社長は、きっぷを持っていなかった…`, 'bad'); return {}; }
+        const id = foe.tickets.splice(this.int(0, foe.tickets.length - 1), 1)[0]; await say(p, '貰', `${foe.name}社長から${this.gift(p, id)}をもらった！`); return {};
+      }
+      case 'bill': {
+        const v = Math.min(Math.round(Math.max(0, foe.cash) * 0.1), this.amt(80)); foe.cash -= v;
+        await this.money(p, v, `${foe.name}社長にごちそうになった！ ごちそうさま！`, 'gain'); return {};
+      }
+      case 'scatter': await say(foe, '迷', `${foe.name}社長は、行き先ちがいの列車に乗ってしまった！`, 'bad'); await this.warp(foe, this.pick(others(TOWNS)).i); return {};
+      case 'lock': foe.lock = 2; await say(foe, '鍵', `カチャリ。${foe.name}社長は2回、きっぷを使えない！`, 'bad'); return {};
+      case 'snow': {
+        const hit = s.players.filter(q => q !== p && !(q.guard > 0 && q.guard--)); hit.forEach(q => { q.slow = Math.max(q.slow, 1); });
+        await say(p, '雪', hit.length ? `しんしんと雪がつもった！ ${hit.map(q => q.name + '社長').join('・')}の列車がのろのろに！` : 'みんなのお守りが、雪をはねかえした！', hit.length ? 'good' : 'bad'); return {};
+      }
       case 'sleeper': await this.warp(p, this.pick(others(TOWNS)).i); return { moved: true };
       case 'plane': await this.warp(p, this.pick(others(regionTowns(a.arg))).i); return { moved: true };
       case 'hayashi': { const d = distFrom(s.fest, s.cfg.world), k = this.int(3, 5); await this.warp(p, this.pick(NODES.filter(n => d[n.i] === k)).i); return { moved: true }; }
@@ -264,7 +323,16 @@ export class Game {
 
   async warp(p, to) { p.pos = to; p.prev = -1; if (this.s.ty.on === p.i) this.s.ty.pos = to; await this.emit('warp', { p: p.i, to }); }
   loss(p, v) { return Math.round(v * (skillId(this.s, p.i) === 'bear' ? 70 : 100) / 100); }
-  async money(p, v, text, icon) { v = v < 0 ? -this.loss(p, -v) : Math.round(v); p.cash += v; if (v > 0) p.earned += v; await this.emit('money', { p: p.i, v, text, icon }); }
+  // 福引を1回ひく
+  async draw(p) {
+    const k = this.int(1, 100), n = k > 95 ? 300 : k > 70 ? 80 : k > 35 ? 25 : 5;
+    await this.money(p, this.amt(n), k > 95 ? '金の玉！ 特賞だ！！' : k > 70 ? '赤玉！ 二等が当たった！' : k > 35 ? '青玉！ 三等が当たった！' : '白玉… 参加賞をもらった。', 'gain');
+  }
+  async insured(p) { // あんしん保険が残っていれば1回ぶん使う
+    if (!(p.safe > 0)) return false;
+    p.safe--; await this.emit('msg', { p: p.i, icon: '保', text: `保険がおりて、お金はへらずにすんだ！（あと${p.safe}回）`, tone: 'good' }); return true;
+  }
+  async money(p, v, text, icon) { if (v < 0 && await this.insured(p)) return; v = v < 0 ? -this.loss(p, -v) : Math.round(v); p.cash += v; if (v > 0) p.earned += v; await this.emit('money', { p: p.i, v, text, icon }); }
 
   async travel(p, path) {
     const s = this.s; let seg = [path[0]];
@@ -297,7 +365,7 @@ export class Game {
   async mischief(p) {
     const s = this.s, ty = s.ty, r = this.rand(), mul = yearScale(s);
     const show = (text, v = 0, calm = false) => this.emit('typhoon', { p: p.i, text, v, calm });
-    const lose = async (v, text) => { v = this.loss(p, Math.max(0, v)); p.cash -= v; p.blown += v; await show(text, -v); };
+    const lose = async (v, text) => { if (p.safe > 0) { await show(text); await this.insured(p); return; } v = this.loss(p, Math.max(0, v)); p.cash -= v; p.blown += v; await show(text, -v); };
     if (r < 0.12) await show('ビュー太は、すやすや昼寝している…', 0, true);
     else if (ty.lv === 1) {
       if (r < 0.55) await lose(Math.max(200 * mul, p.cash * 0.05), 'ぴゅー！ お札が窓から飛んでいった！');
@@ -337,18 +405,21 @@ export class Game {
     const pf = prefsOf(p); if (PREF_STEPS.includes(pf)) await bonus('p:' + pf, pf === 47 ? '47都道府県を完全制覇！' : `${pf}都道府県めぐり達成！`, pf === 47 ? 500000 : pf * 1000);
   }
 
-  async land(p, bargain) {
-    const s = this.s, n = NODES[p.pos], se = seasonOf(s.month), mul = yearScale(s);
+  async land(p, bargain, quiet = false) { // quiet=できごとで飛んできた時。町のできごとを続けて起こさない
+    const s = this.s, n = NODES[p.pos], se = seasonOf(s.month), mul = yearScale(s), eco = ecoOf(s);
     if (n.type === 'town') {
       await this.stamp(p, n.town);
-      if (n.town === s.fest) await this.arrive(p);
+      const fest = n.town === s.fest;
+      if (fest) await this.arrive(p);
       await this.shopping(p, n.town, bargain);
+      if (!fest && !quiet && this.luck('town')) await this.townEvent(p, n.town);
     } else if (n.type === 'gain') {
-      let v = this.int(6, 22) * 100 * [1, 1.1, 1.5, 0.8][se] * mul; if (p.tairyo) { v *= 3; p.tairyo = 0; }
+      let v = this.int(6, 22) * 100 * [1, 1.1, 1.5, 0.8][se] * mul * (eco?.gain ?? 1); if (p.tairyo) { v *= 3; p.tairyo = 0; }
       await this.money(p, v, this.pick(GAIN_TEXT[se]), 'gain');
     } else if (n.type === 'loss') {
       if (p.tairyo) { p.tairyo = 0; await this.emit('msg', { p: p.i, icon: '漁', text: '大漁旗のおかげで、トラブルをまぬがれた！', tone: 'good' }); }
-      else await this.money(p, -this.int(4, 16) * 100 * [0.8, 1, 1, 1.5][se] * mul, this.pick(LOSS_TEXT[se]), 'loss');
+      else if (eco?.loss === 0) await this.emit('msg', { p: p.i, icon: '晴', text: `${eco.name}のおかげで、トラブルは起きなかった！`, tone: 'good' });
+      else await this.money(p, -this.int(4, 16) * 100 * [0.8, 1, 1, 1.5][se] * mul * (eco?.loss ?? 1), this.pick(LOSS_TEXT[se]), 'loss');
     } else if (n.type === 'ticket') {
       const c = new Set(), count = skillId(s, p.i) === 'cat' ? 4 : 3; while (c.size < count) c.add(this.randTicket(this.rand() < 0.15 ? 1 : 0));
       const list = [...c], a = await this.ask(p, { k: 'pick', list }), id = list.includes(a?.id) ? a.id : list[0];
@@ -369,8 +440,7 @@ export class Game {
     const s = this.s, mul = yearScale(s), r = this.int(0, 15), ev = (text, tone = 'good') => this.emit('happen', { p: p.i, text, tone });
     const own = shopsOf(s, p.i), small = own.filter(i => s.lv[i] < 2);
     if (r === 0) {
-      const k = this.int(1, 100); await ev('商店街の福引だ！ ガラガラガラ… ポン！');
-      await this.money(p, k > 95 ? 30000 : k > 70 ? 8000 : k > 35 ? 2500 : 500, k > 95 ? '金の玉！ 特賞だ！！' : k > 70 ? '赤玉！ 二等が当たった！' : k > 35 ? '青玉！ 三等が当たった！' : '白玉… 参加賞をもらった。', 'gain');
+      await ev('商店街の福引だ！ ガラガラガラ… ポン！'); await this.draw(p);
     } else if (r === 1 && p.tickets.length) { const id = p.tickets.splice(this.int(0, p.tickets.length - 1), 1)[0]; await ev(`鹿がのっそり乗ってきて「${TICKETS[id].name}」を食べてしまった！`, 'bad'); }
     else if (r === 2 && small.length) { const i = this.pick(small); s.lv[i]++; await ev(`「${SHOPS[i].name}」の動画が大人気に！ お店がひとまわり大きくなった！`); }
     else if (r === 3) { const a = this.randTicket(), b = this.randTicket(); await ev(`落とし物を届けたお礼！ ${this.gift(p, a)}、${this.gift(p, b)}`); }
@@ -395,8 +465,91 @@ export class Game {
     else { await ev('車内で駅弁の試食会！ これが大評判！'); await this.money(p, this.int(10, 30) * 100 * mul, '駅弁が完売した！', 'gain'); }
   }
 
+  // ---- 突発イベント ----
+  luck(k) { const r = EV_RATE[k][evLevel(this.s)]; return r > 0 && this.rand() < r; }
+  // 続けて同じ記事やできごとが出ないように、最近のものを覚えておく
+  freshPick(key, list, id, keep) {
+    const log = this.s[key] ||= [], c = list.filter(x => !log.includes(id(x))), x = this.pick(c.length ? c : list);
+    log.push(id(x)); while (log.length > keep) log.shift();
+    return x;
+  }
+  fxOk(p, e, town) { // いま起きてもおかしくないできごとか
+    const s = this.s, { k, n, to } = parseFx(e.fx), T = to && TOWNS.find(t => t.name === to);
+    if (k === '飛') return inPlay(s, T.i) && T.i !== s.fest;
+    if (k === '賭') return p.cash >= this.amt(n) * 1.5;
+    if (k === '損') return p.cash >= 1000;
+    if (town < 0 && k === '築') return shopsOf(s, p.i).some(i => s.lv[i] < 2);
+    if (town < 0 && k === '全収') return shopsOf(s, p.i).length > 0;
+    if (k === '遅') return !p.slow;
+    return true;
+  }
+  async surprise(p) {
+    const c = SURPRISE.filter(e => this.fxOk(p, e, -1));
+    await this.effect(p, this.freshPick('sudLog', c, e => SURPRISE.indexOf(e), 12), -1);
+  }
+  async townEvent(p, t) {
+    const all = TOWN_EVENTS[t], log = this.s.townLog ||= {}, c = all.filter(e => this.fxOk(p, e, t)), d = c.filter(e => all.indexOf(e) !== log[t]);
+    if (!c.length) return;
+    const e = this.pick(d.length ? d : c); log[t] = all.indexOf(e); await this.effect(p, e, t);
+  }
+  async effect(p, e, town) {
+    const s = this.s, { k, n, to } = parseFx(e.fx), o = { v: 0, tone: 'good' }, here = town >= 0 ? TOWNS[town].shops : null; let after = null, text = e.text;
+    const small = shopsOf(s, p.i).filter(i => s.lv[i] < 2 && (!here || here.includes(i)));
+    if (k === '金') o.v = this.amt(n);
+    else if (k === '損') {
+      o.tone = 'bad';
+      if (p.safe > 0) after = () => this.insured(p); else o.v = -Math.min(this.loss(p, this.amt(n)), Math.floor(p.cash / 2));
+    } else if (k === '札') o.note = Array.from({ length: n || 1 }, () => this.gift(p, this.randTicket(1))).join('、');
+    else if (k === '収') {
+      const sum = here.reduce((a, i) => s.own[i] === p.i ? a + shopIncome(s, i) : a, 0);
+      o.v = Math.max(this.amt(8), Math.round(sum * n / 100)); o.note = sum ? 'この町のお店から臨時収入' : 'お手伝いのお礼';
+    } else if (k === '全収') o.v = Math.max(this.amt(8), Math.round(incomeOf(s, p.i) * n / 100));
+    else if (k === '築') {
+      if (small.length) { const i = this.pick(small); s.lv[i]++; o.note = `「${SHOPS[i].name}」が${LV_NAME[s.lv[i]]}！`; }
+      else { o.v = this.amt(14); o.note = 'お手伝いのお礼'; }
+    } else if (k === '守') { p.guard = 1; o.note = '風よけお守りの効果がついた'; }
+    else if (k === '走') { p.boost = { n: 2, add: n }; o.note = `このあと2回、進む数が＋${n}`; }
+    else if (k === '休') { p.stop = 1; o.v = this.amt(n); o.note = '次の番はお休み'; }
+    else if (k === '旗') { p.tairyo = 1; o.note = '次のみのりが3倍'; }
+    else if (k === '遅') { p.slow = 1; o.tone = 'bad'; o.note = '次のサイコロの目が半分'; }
+    else if (k === '温') {
+      p.slow = 0; if (s.ty.on === p.i) after = () => this.leave(p, 'ビュー太は、ほかほかの湯気が苦手で逃げていった！');
+      else { o.v = this.amt(10); o.note = 'おだちんをもらった'; }
+    } else if (k === '皆') { o.v = this.amt(n); o.note = '全員がもらえる'; for (const q of s.players) if (q !== p) { q.cash += o.v; q.earned += o.v; } }
+    else if (k === '客') { for (const q of s.players) if (q !== p) { const v = Math.max(0, Math.min(this.amt(n), Math.floor(q.cash / 4))); q.cash -= v; o.v += v; } o.note = 'ほかの社長たちから'; }
+    else if (k === '賭') {
+      const cost = this.amt(n), a = await this.ask(p, { k: 'choose', town, text, opts: [`${yen(cost)}を出す`, 'やめておく'], note: '当たれば2.5倍になって返ってくる', tip: p.cash >= cost * 4 ? 0 : 1 });
+      if (a?.n !== 0) return;
+      const win = this.rand() < 0.5; o.v = win ? Math.round(cost * 1.5) : -cost; o.tone = win ? 'good' : 'bad'; text = this.pick(win ? BET_WIN : BET_LOSE);
+    } else if (k === '飛') {
+      const t = TOWNS.find(x => x.name === to), d = distFrom(s.fest, s.cfg.world);
+      const a = await this.ask(p, { k: 'choose', town, text, opts: [`${t.name}へ行く`, 'ここに残る'], note: `${t.name}に着いたら、お店も買える`, tip: d[t.i] < d[p.pos] + 2 ? 0 : 1 });
+      if (a?.n !== 0) return;
+      await this.warp(p, t.i); await this.land(p, false, true); return;
+    } else if (k === '祭') {
+      const d = distFrom(s.fest, s.cfg.world), m = this.int(3, 5), c = this.pick(NODES.filter(x => d[x.i] === m)).i;
+      if (d[p.pos] > 5) after = async () => { await this.warp(p, c); await this.land(p, false, true); }; else o.v = this.amt(20);
+    }
+    if (o.v) { p.cash += o.v; if (o.v > 0) p.earned += o.v; }
+    await this.emit(town >= 0 ? 'local' : 'sudden', { p: p.i, text, ...(town >= 0 ? { town } : {}), ...o });
+    if (after) await after();
+  }
+  // しばらく続く景気。毎月のはじめに残りを数える
+  async economy() {
+    const s = this.s;
+    if (s.eco) {
+      if (--s.eco.left > 0) return;
+      const name = ecoOf(s)?.name; s.ecoLast = s.eco.k; s.eco = null; if (name) await this.emit('eco', { end: name });
+      return;
+    }
+    if (!this.luck('eco')) return;
+    const e = Object.entries(ECO).filter(([k]) => k !== s.ecoLast); let r = this.rand() * e.reduce((a, x) => a + x[1].w, 0), k = e[0][0];
+    for (const [id, x] of e) if ((r -= x.w) <= 0) { k = id; break; }
+    s.eco = { k, left: this.int(...ECO[k].len) }; await this.emit('eco', { k, left: s.eco.left });
+  }
+
   async arrive(p) {
-    const s = this.s, v = Math.round(this.prize() * (skillId(s, p.i) === 'tanuki' ? 105 : 100) / 100); p.arrive++; p.cash += v; p.earned += v;
+    const s = this.s, v = Math.round(this.prize() * (skillId(s, p.i) === 'tanuki' ? 105 : 100) * (p.fes ? 1.5 : 1) / 100); p.fes = 0; p.arrive++; p.cash += v; p.earned += v;
     await this.emit('arrive', { p: p.i, town: s.fest, v });
     // 遅れている会社にも、おすそわけのきっぷ
     const last = ranking(s).at(-1);
@@ -456,12 +609,16 @@ export class Game {
   async monthStart() {
     const s = this.s;
     await this.emit('month', { yearTop: s.month === 0 });
-    if (this.rand() < 0.3) await this.news();
+    await this.economy();
+    if (this.luck('news')) await this.news();
     if (s.cfg.typhoon && s.ty.on < 0) await this.typhoonWalk();
   }
 
   async news() {
-    const s = this.s, n = this.pick(NEWS.filter(x => !x.typhoon || (s.cfg.typhoon && s.ty.lv < 3)));
+    const s = this.s, own = s.own.map((o, i) => o >= 0 ? i : -1).filter(i => i >= 0), grow = own.filter(i => s.lv[i] < 2);
+    const c = ALL_NEWS.filter(x => (!x.typhoon || (s.cfg.typhoon && s.ty.lv < 3)) && (!x.m || x.m.includes(s.month)) && (own.length || !['perShop', 'kind', 'slump'].includes(x.k)) && (grow.length || x.k !== 'grow1'));
+    const special = c.filter(x => x.m), n = this.freshPick('newsLog', special.length && this.rand() < 0.5 ? special : c, x => ALL_NEWS.indexOf(x), 14);
+    if (MORE_NEWS.includes(n) && n.k !== 'ticketAll') return this.moreNews(n, own, grow);
     if (n.k === 'boom') {
       const rs = Object.keys(REGIONS).filter(r => s.cfg.world || !OVERSEAS.includes(r)), owned = rs.filter(r => regionTowns(r).some(t => t.shops.some(i => s.own[i] >= 0)));
       const r = this.pick(owned.length ? owned : rs), gains = s.players.map(() => 0);
@@ -471,10 +628,34 @@ export class Game {
     } else if (n.k === 'ticketAll') {
       const ids = s.players.map(() => this.randTicket()), full = s.players.some(p => p.tickets.length >= MAX_TICKETS);
       const gifts = s.players.map((p, i) => this.gift(p, ids[i]));
-      await this.emit('news', { text: full ? '鉄道の日！ 満杯の人はきっぷを換金！' : n.t, ids, gifts });
+      await this.emit('news', { text: full ? n.t + ' 満杯の人は換金！' : n.t, ids, gifts });
     }
     else if (n.k === 'cheer') { const g = s.players.map(() => 0), l = ranking(s).at(-1); g[l] = Math.round(6000 * yearScale(s)); s.players[l].cash += g[l]; await this.emit('news', { text: n.t, gains: g }); }
     else { s.ty.lv++; await this.emit('news', { text: n.t }); }
+  }
+
+  async moreNews(n, own, grow) {
+    const s = this.s, g = s.players.map(() => 0), P = s.players, y = 100 * yearScale(s); let text = n.t, extra = null;
+    const cut = (i, v) => { g[i] -= Math.max(0, Math.min(this.loss(P[i], Math.round(v)), Math.floor(P[i].cash / 2))); };
+    if (n.k === 'all') P.forEach((p, i) => { if (n.v > 0) g[i] = this.amt(n.v); else cut(i, this.amt(-n.v)); });
+    else if (n.k === 'perShop') own.forEach(i => { g[s.own[i]] += Math.round(n.v * y); });
+    else if (n.k === 'stamps') P.forEach((p, i) => { g[i] = Math.round(p.stamps.length * n.v * y); });
+    else if (n.k === 'topPay' || n.k === 'topGive') {
+      const r = ranking(s); cut(r[0], P[r[0]].cash * n.v); if (n.k === 'topGive') g[r.at(-1)] = -g[r[0]];
+    } else if (n.k === 'kind') {
+      const kind = SHOPS[this.pick(own)].kind; text = text.replace('{k}', KINDS[kind].name);
+      own.filter(i => SHOPS[i].kind === kind).forEach(i => { g[s.own[i]] += Math.round(shopIncome(s, i) * n.v); });
+    } else if (n.k === 'slump') {
+      const r = TOWNS[SHOPS[this.pick(own)].town].region, sum = P.map(() => 0); text = text.replace('{r}', REGIONS[r].name);
+      own.filter(i => TOWNS[SHOPS[i].town].region === r).forEach(i => { sum[s.own[i]] += shopIncome(s, i) * n.v; }); sum.forEach((v, i) => { if (v) cut(i, v); });
+    } else if (n.k === 'grow1') { const i = this.pick(grow), T = TOWNS[SHOPS[i].town]; s.lv[i]++; text = text.replace('{r}', T.name).replace('{s}', SHOPS[i].name); }
+    else if (n.k === 'lotto') { const i = this.int(0, P.length - 1); g[i] = this.amt(n.v); text = text.replace('{p}', P[i].name); }
+    else if (n.k === 'poor') g[[...P].sort((a, b) => a.cash - b.cash || a.i - b.i)[0].i] = this.amt(n.v);
+    else if (n.k === 'slowAll') P.forEach(p => { p.slow = Math.max(p.slow, 1); });
+    else if (n.k === 'guardAll') P.forEach(p => { p.guard = 1; });
+    else if (n.k === 'festMove') extra = async () => { this.newFest(); await this.emit('fest', { town: s.fest, prize: this.prize() }); };
+    g.forEach((v, i) => { P[i].cash += v; if (v > 0) P[i].earned += v; });
+    await this.emit('news', { text, gains: g }); if (extra) await extra();
   }
 
   // ビュー太は、いちばん現金を持っている社長へ寄っていく

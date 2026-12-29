@@ -130,3 +130,12 @@ canvas{position:fixed;inset:0;width:100%;height:100%;touch-action:none}#fx{point
 @media(prefers-reduced-motion:reduce){.rays,.f-open span,.hero,.col .who,.col em{animation:none!important}}
 
 .mv{margin:8px 0 14px;padding-left:1.5em;font-size:15px}.mvmsg{min-height:1.5em;margin:14px 0 8px;font-size:14px}.mvbox{box-sizing:border-box;width:100%;border:2px solid var(--ink);border-radius:12px;padding:8px;font:14px/1.4 monospace;-webkit-user-select:text;user-select:text}
+
+#eco{display:flex;align-items:baseline;gap:7px;width:fit-content;max-width:100%;margin-top:6px;padding:3px 10px;border:2.5px solid var(--ink);border-radius:9px;background:#fff;font-size:12px;line-height:1.35}#eco[hidden]{display:none}#eco b,#eco span{white-space:nowrap;flex:none}#eco b{font-size:14px;font-weight:900;color:#0b6b3a}#eco.bad b{color:#b3190f}#eco small{color:var(--sub);font-size:11.5px}
+.evh{display:block;color:var(--sub);font-size:12.5px;font-weight:800;margin-bottom:2px}.evn{display:block;margin-top:3px;font-size:13.5px;font-weight:700}.evm{position:absolute;right:-9px;bottom:-6px;width:44px;height:44px;padding:4px;border:2.5px solid var(--ink);border-radius:50%;background:#fff;z-index:1}.evm svg{width:100%;height:100%;display:block}
+.ecn .ef{padding-top:10px;border-top:2px solid var(--ink);font-size:16px;font-weight:700}.ecn .ef b{display:block;margin-top:3px;font-size:13.5px;color:var(--sub)}.ecn.good h2{color:#0b6b3a}.ecn.bad h2{color:#b3190f}
+.dicebox .sum:has(.dn){padding-bottom:12px}.dicebox .sum .dn{display:block;margin-top:2px}.news p{text-wrap:pretty}@media(max-width:350px){.card{gap:10px}.card .pic{width:70px}.card strong{font-size:22px}}.seg.ev4{grid-template-columns:repeat(4,1fr)}
+.chs{display:flex;align-items:center;gap:14px;margin-bottom:8px}.chs span{width:84px;flex:none}.chs span svg{width:100%}.chs small{color:var(--sub);font-weight:800}.chs p{font-size:18px;font-weight:700;line-height:1.45}.chr .btn{flex:1}
+.help h4{margin:10px 0 4px;font-size:14px;color:var(--sub)}.ecl{margin:4px 0}.ecl b{margin-right:8px}
+@media(max-height:560px) and (orientation:landscape){#eco{display:block;width:auto}#eco[hidden]{display:none}#eco b{margin-right:6px}#eco small{display:none}}
+#eco small,.ecn p,.news p,.tlist p,.chs p,.evn{word-break:auto-phrase}

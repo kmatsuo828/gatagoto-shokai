@@ -8,13 +8,13 @@ const junk = () => pick([null, undefined, {}, 'AUTO', 5, 'x', { to: 99999 }, { b
 function answer(s, pi, req) {
   asked[req.k] = (asked[req.k] || 0) + 1; if (R() < .06) return junk(); const p = s.players[pi];
   switch (req.k) {
-    case 'main': if (p.tickets.length && R() < .75) { const t = pick(p.tickets), a = TICKETS[t].arg; used[t] = (used[t] || 0) + 1; return { t, arg: a === 'foe' ? Math.floor(R() * s.players.length) : a === 'num' ? 1 + Math.floor(R() * 6) : a === 'region' ? pick(Object.keys(REGIONS)) : undefined }; } return { roll: 1 };
+    case 'main': if (p.tickets.length && R() < .75) { const t = pick(p.tickets), a = TICKETS[t].arg; used[t] = (used[t] || 0) + 1; return { t, arg: a === 'foe' ? Math.floor(R() * s.players.length) : a === 'num' ? 1 + Math.floor(R() * 6) : a === 'num2' ? 7 + Math.floor(R() * 6) : a === 'region' ? pick(Object.keys(REGIONS)) : undefined }; } return { roll: 1 };
     case 'move': return { to: pick(req.opts) }; case 'shop': return { buy: TOWNS[req.town].shops.filter(() => R() < .7), up: TOWNS[req.town].shops.filter(() => R() < .5) };
-    case 'pick': return { id: pick(req.list) }; case 'discard': return { id: pick([...p.tickets, null]) }; case 'sell': return { i: pick(SHOPS.map((_, i) => i).filter(i => s.own[i] === pi)) }; default: note('知らない質問', req.k);
+    case 'choose': return { n: pick([0, 0, 1]) }; case 'pick': return { id: pick(req.list) }; case 'discard': return { id: pick([...p.tickets, null]) }; case 'sell': return { i: pick(SHOPS.map((_, i) => i).filter(i => s.own[i] === pi)) }; default: note('知らない質問', req.k);
   }
 }
 for (let g = 0; g < N; g++) {
-  const n = 2 + g % 3, s0 = newState({ ...(on ? { skill: true, combo: true } : {}), seed: g * 31 + 7, years: pick([1, 2, 3]), world: g % 2 === 0, typhoon: g % 3 !== 0, players: Array.from({ length: n }, (_, i) => ({ name: 'P' + i, ch: on ? (i + g) % 8 : i, kind: i < 1 + g % n ? 'human' : 'cpu', lv: 1 + i % 3 })) });
+  const n = 2 + g % 3, s0 = newState({ ...(on ? { skill: true, combo: true } : {}), seed: g * 31 + 7, years: pick([1, 2, 3]), events: g % 5 === 4 ? 0 : 3, world: g % 2 === 0, typhoon: g % 3 !== 0, players: Array.from({ length: n }, (_, i) => ({ name: 'P' + i, ch: on ? (i + g) % 8 : i, kind: i < 1 + g % n ? 'human' : 'cpu', lv: 1 + i % 3 })) });
   if (g % 4 === 0) s0.players.forEach(p => { p.cash = 300; }); if (g % 5 === 0) s0.players.forEach(p => { p.tickets = Object.keys(TICKETS).sort(() => R() - .5).slice(0, 8); });
   let s = s0, saves = 0, done = false;
   while (!done) { let last = null, stop = 200 + Math.floor(R() * 300), cut = R() < .5; class Cut extends Error { }

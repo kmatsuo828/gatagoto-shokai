@@ -18,6 +18,7 @@ export function cpuAnswer(s, p, req, rnd) {
       return { id: order[p.lv === 1 ? Math.floor(rnd() * order.length) : 0] };
     }
     case 'discard': { const w = [...p.tickets].sort((a, b) => worth(a) - worth(b))[0]; return { id: worth(w) < worth(req.id) ? w : null }; }
+    case 'choose': return { n: p.lv === 1 ? Math.floor(rnd() * req.opts.length) : req.tip };
     case 'sell': return { i: shopsOf(s, p.i).sort((a, b) => sellScore(s, p, a) - sellScore(s, p, b))[0] };
   }
 }
@@ -32,6 +33,9 @@ function main(s, p, req, rnd) {
   const near = foes.reduce((a, b) => fd[a.pos] <= fd[b.pos] ? a : b);
   if (has('exact') && d <= 6 && d >= 1 && (!p.slow || p.lv > 1)) return T('exact', d);
   if (has('exact') && s.ty.on === p.i) for (let k = 1; k <= 6; k++) for (const n of reach(p.pos, k, s.fest, s.cfg.world).keys()) if (NODES[n].type === 'onsen') return T('exact', k);
+  if (has('exact2') && d >= 7 && d <= 12) return T('exact2', d);
+  if (has('onsengo') && s.ty.on === p.i) return T('onsengo');
+  if (has('maeiwai') && d <= 9 && !p.fes) return T('maeiwai');
   if (has('hayashi') && d > 10) return T('hayashi');
   if (has('ramune') && s.ty.on === p.i) return T('ramune', top.i);
   if (p.lv === 3 && s.cfg.years <= 3) {
@@ -44,17 +48,41 @@ function main(s, p, req, rnd) {
   if (has('noren') && shopsOf(s, p.i).length) return T('noren');
   if (has('kaidashi') && p.cash > 15000 && shopsOf(s, top.i).length) return T('kaidashi', top.i);
   if (has('swap') && fd[near.pos] <= 4 && d > 9) return T('swap', near.i);
+  if (has('ainori') && fd[near.pos] <= 3 && d > 9) return T('ainori', near.i);
+  if (has('scatter') && fd[near.pos] <= 4 && d > 4) return T('scatter', near.i);
+  if (has('festmove') && fd[near.pos] <= 4 && d > 12) return T('festmove');
+  if (has('snow') && fd[near.pos] <= 8) return T('snow');
+  if (has('bill') && top.cash > 8000) return T('bill', top.i);
+  if (has('steal') && top.tickets.length) return T('steal', top.i);
+  if (has('lock') && top.tickets.length >= 3 && !top.lock) return T('lock', top.i);
+  if (has('noren3') && shopsOf(s, p.i).filter(i => s.lv[i] < 2).length >= 3) return T('noren3');
+  if (has('fukubiki')) return T('fukubiki');
+  if (has('hoken') && !p.safe && p.cash > 6000) return T('hoken');
+  if (has('tsuhan') && p.cash > 9000) { const r = callRegion(s, p); if (r) return T('tsuhan', r); }
   if (has('fumikiri') && fd[near.pos] <= 7 && !near.stop) return T('fumikiri', near.i);
   if (has('noro') && fd[near.pos] <= 12 && !near.slow) return T('noro', near.i);
+  if (has('oil') && d > 6 && !p.boost) return T('oil');
+  if (has('dice5') && d > 14) return T('dice5');
   if (has('dice4') && d > 11) return T('dice4');
   if (has('dice3') && d > 7) return T('dice3');
   if (has('dice2') && d > 4) return T('dice2');
+  if (has('plus3') && d > 3) return T('plus3');
   if (has('tairyo') && rnd() < 0.4) return T('tairyo');
   if (has('bargain') && p.cash > 5000 && rnd() < 0.5) return T('bargain');
   if (has('ramune') && s.ty.on < 0 && ranking(s)[0] !== p.i && rnd() < 0.6) return T('ramune', top.i);
   if (has('plane') && d > 24) return T('plane', TOWNS[s.fest].region);
   if (has('sleeper') && d > 22) return T('sleeper');
+  if (has('stampgo') && d > 14) return T('stampgo');
+  if (has('home') && d > 18 && p.cash > 5000 && shopsOf(s, p.i).some(i => s.lv[i] < 2)) return T('home');
+  if (has('renew') && p.tickets.length >= 5) return T('renew');
   return { roll: 1 };
+}
+
+// 電話で買うなら、手持ちで買えるいちばん収益の高い店がある地方
+function callRegion(s, p) {
+  let r = null, best = 0;
+  for (const q of SHOPS) if (s.own[q.i] < 0 && (s.cfg.world || !TOWNS[q.town].abroad) && shopPrice(s, p.i, q.i) <= p.cash - 1000 && q.price * q.rate > best) { best = q.price * q.rate; r = TOWNS[q.town].region; }
+  return r;
 }
 
 // 同業の次の段階が近い店を、移動先と購入順の両方で優先する。

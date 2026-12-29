@@ -6,6 +6,7 @@ import { yen, assetsOf, incomeOf, shopIncome, shopValue, shopsOf, ranking, combo
 import { moveAdvice, buyPreview, goals, skillOf } from './advice.js';
 import { se, bgm } from './audio.js';
 import { finale } from './finale.js';
+import { ECO, ecoOf } from './events.js';
 
 export const $ = (s, r = document) => r.querySelector(s);
 export const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
@@ -48,10 +49,10 @@ function showPop(html, { cls = '', time = 1500, hold = false } = {}) {
   });
 }
 const readTime = t => 900 + t.length * 42;
-function showCard(s, { p, text, v, icon, art, tone = '', mood, time }) {
+function showCard(s, { p, text, v, icon, art, tone = '', mood, time, head, note }) {
   const pl = s.players[p], m = mood || (tone === 'bad' ? 'sad' : 'happy');
   const pic = art || (pl ? face(pl.ch, p, m) : '');
-  return pop(`<div class="card ${tone}"><div class="pic">${pic}${icon ? `<em>${icon}</em>` : ''}</div><div class="tx"><p>${esc(text)}</p>${v ? `<strong class="${v < 0 ? 'neg' : 'pos'}">${v > 0 ? '＋' : ''}${yen(v)}</strong>` : ''}</div></div>`, { time: time || readTime(text) + (v ? 350 : 0), hold: opt.hold });
+  return pop(`<div class="card ${tone}"><div class="pic">${pic}${icon ? `<em>${icon}</em>` : ''}</div><div class="tx">${head ? `<small class="evh">${esc(head)}</small>` : ''}<p>${esc(text)}</p>${note ? `<small class="evn">${esc(note)}</small>` : ''}${v ? `<strong class="${v < 0 ? 'neg' : 'pos'}">${v > 0 ? '＋' : ''}${yen(v)}</strong>` : ''}</div></div>`, { time: time || readTime(text + (note || '')) + (v ? 350 : 0) + (head ? 400 : 0), hold: opt.hold });
 }
 
 // ---- サイコロ ----
@@ -65,8 +66,8 @@ async function dice(e) {
   let skip; const fast = new Promise(r => skip = r); w.addEventListener('pointerdown', () => skip()); w.getBoundingClientRect();
   [...w.querySelectorAll('.cube')].forEach((c, i) => { c.style.transition = `transform ${ms(850 + i * 120)}ms cubic-bezier(.2,.8,.3,1)`; const k = i % 2 ? -1 : 1; c.style.transform = `rotateX(${720 * k}deg) rotateY(${-1080 * k}deg) ${ROT[e.vals[i]]}`; });
   await Promise.race([sleep(ms(880 + e.vals.length * 120)), fast]); se('dice');
-  w.querySelector('.sum').innerHTML = (e.halved ? '<small>のろのろ運転…</small>' : '') + `<b>${e.n}</b>マス`; w.classList.add('show');
-  await Promise.race([sleep(ms(650)), fast]); w.classList.add('out'); setTimeout(() => w.remove(), 180);
+  w.querySelector('.sum').innerHTML = (e.halved ? '<small>のろのろ運転…</small>' : '') + `<b>${e.n}</b>マス` + (e.note ? `<small class="dn">${esc(e.note)}</small>` : ''); w.classList.add('show');
+  await Promise.race([sleep(ms(e.note ? 1000 : 650)), fast]); w.classList.add('out'); setTimeout(() => w.remove(), 180);
 }
 
 // ---- 花火・紙ふぶき ----
@@ -95,6 +96,7 @@ export class Stage {
     document.body.dataset.season = m;
     $('#date').innerHTML = `<b>${s.year}</b>年目<b>${monthName(s.month)}</b>月<small>${SEASONS[m]}</small>`;
     $('#festbar').innerHTML = s.fest >= 0 ? `<span>${FEST}</span><div><small>お祭りの町</small><b>${TOWNS[s.fest].name}</b></div><em>あと<b>${d[cur.pos]}</b></em>` : '';
+    const ec = ecoOf(s), eb = $('#eco'); eb.hidden = !ec; if (ec) { eb.className = ec.tone; eb.innerHTML = `<b>${ec.name}</b><span>あと${s.eco.left}か月</span><small>${ec.effect}</small>`; }
     $('#rank').innerHTML = s.players.map(p => `<button data-p="${p.i}" class="chip ${p.i === s.pi ? 'on' : ''}" style="--c:${SEAT_COLORS[p.i]}" aria-label="${esc(p.name)}社長の会社を見る"><span>${face(p.ch, p.i, p.stop ? 'sad' : 'n')}</span><div><small>${rk.indexOf(p.i) + 1}位 ${esc(p.name)}</small><b><i>現金</i>${yenS(p.cash)}</b></div>${s.ty.on === p.i ? `<i class="ty">${typhoon(s.ty.lv)}</i>` : ''}${p.guard ? '<i class="gd">守</i>' : ''}${p.auto ? '<i class="gd au">代打</i>' : ''}</button>`).join('');
     $('#btnTic span').textContent = cur.tickets.length;
   }
@@ -129,6 +131,9 @@ export class Stage {
       case 'money': this.hud(s); se(e.v < 0 ? 'lose' : e.v > 5000 ? 'bigcoin' : 'coin'); await card(s, { ...e, icon: '', tone: e.v < 0 ? 'bad' : 'good' }); break;
       case 'msg': this.hud(s); se(e.tone === 'bad' ? 'lose' : 'ticket'); await card(s, e); break;
       case 'happen': this.hud(s); se(e.tone === 'bad' ? 'lose' : 'turn'); await card(s, { ...e, icon: '？', time: readTime(e.text) + 300 }); break;
+      case 'local': this.hud(s); se(e.tone === 'bad' ? 'lose' : e.v > 5000 ? 'bigcoin' : 'turn'); await card(s, { ...e, art: `<i class="evm">${mark(T(e.town).mark)}</i>${face(pl.ch, e.p, e.tone === 'bad' ? 'sad' : 'happy')}`, head: `${T(e.town).name}だけのできごと` }); break;
+      case 'sudden': this.hud(s); se(e.tone === 'bad' ? 'lose' : e.v > 5000 ? 'bigcoin' : 'turn'); await card(s, { ...e, icon: '突', head: 'とつぜんのできごと' }); break;
+      case 'eco': { this.hud(s); const x = ECO[e.k]; se(x?.tone === 'bad' ? 'lose' : 'month'); await pop(x ? `<div class="news ecn ${x.tone}"><h2>${x.name}</h2><p>${x.text}</p><p class="ef">${x.effect}<b>${e.left}か月つづく見こみ</b></p></div>` : `<div class="news ecn"><h2>${esc(e.end)}がおわった</h2><p>いつもの景気にもどった。</p></div>`, { time: x ? 3000 : 1500, hold: opt.hold }); break; }
       case 'stamp': this.hud(s); se('stamp'); await pop(`<div class="stamp"><div>${mark(T(e.town).mark)}<b>${T(e.town).name}</b><small>${T(e.town).pref}</small></div><p>駅スタンプ！ ＋${yen(e.v)}</p></div>`, { time: 950 }); break;
       case 'stampBonus': this.hud(s); se('fanfare'); burst(3, 'conf'); await pop(`<div class="gold"><small>${esc(pl.name)}社長</small><h1>${e.title}</h1><p class="pz">お祝い金<b>${yen(e.v)}</b></p><p>${e.gift ?? TICKETS[e.ticket].name}！</p></div>`, { time: 2800 }); break;
       case 'gotTicket': this.hud(s); se('ticket'); if (!this.mine(e.p)) await pop(`<div class="use"><small>${esc(pl.name)}社長が手に入れた</small>${TIC(e.id)}</div>`, { time: 900 }); break;
@@ -144,7 +149,7 @@ export class Stage {
       case 'typhoonGrow': this.hud(s); se('wind'); M.shake = 1; if (e.lv === 3) bgm('wind'); await pop(`<div class="grow">${typhoon(e.lv)}<h1>${e.lv === 3 ? '大嵐ビュー太になった！' : '突風ビュー太に育った！'}</h1><p>${e.lv === 3 ? '早く温泉（湯けむり駅）へ！ それとも、だれかとすれちがう？' : 'いたずらが、ちょっと強くなった…'}</p></div>`, { time: 2300 }); break;
       case 'typhoonOff': M.syncTy(s); this.hud(s); se('warp'); bgm('s' + seasonOf(s.month)); await card(s, { text: e.text, art: typhoon(1), tone: 'good' }); break;
       case 'typhoonMove': { M.ty.show = true; const n = NODES[e.path[0]]; M.ty.x = n.x; M.ty.y = n.y; M.lookNode(e.path.at(-1)); se('wind'); await sleep(ms(250)); await M.tyMove(e.path, ms(330)); await pop(`<div class="small">${typhoon(s.ty.lv)}<p>ビュー太が <b>${esc(s.players[e.target].name)}社長</b> の現金のにおいに寄ってきた…</p></div>`, { time: 1000 }); break; }
-      case 'news': this.hud(s); se('month'); await pop(`<div class="news"><h2>列島しんぶん</h2><p>${esc(e.text)}</p>${e.gains?.some(v => v) ? `<ul>${s.players.map(p => e.gains[p.i] ? `<li>${face(p.ch, p.i, 'happy')}<b>＋${yen(e.gains[p.i])}</b></li>` : '').join('')}</ul>` : ''}${e.ids ? `<ul>${s.players.map(p => `<li>${face(p.ch, p.i, 'happy')}<b>${e.gifts?.[p.i] ?? TICKETS[e.ids[p.i]].name}</b></li>`).join('')}</ul>` : ''}</div>`, { time: 2500, hold: opt.hold }); break;
+      case 'news': this.hud(s); se('month'); await pop(`<div class="news"><h2>列島しんぶん</h2><p>${esc(e.text)}</p>${e.gains?.some(v => v) ? `<ul>${s.players.map(p => e.gains[p.i] ? `<li>${face(p.ch, p.i, e.gains[p.i] < 0 ? 'sad' : 'happy')}<b class="${e.gains[p.i] < 0 ? 'neg' : ''}">${e.gains[p.i] > 0 ? '＋' : ''}${yen(e.gains[p.i])}</b></li>` : '').join('')}</ul>` : ''}${e.ids ? `<ul>${s.players.map(p => `<li>${face(p.ch, p.i, 'happy')}<b>${e.gifts?.[p.i] ?? TICKETS[e.ids[p.i]].name}</b></li>`).join('')}</ul>` : ''}</div>`, { time: 2500, hold: opt.hold }); break;
       case 'settle': this.hud(s); bgm('title'); await this.settle(e, s); break;
       case 'skill': this.hud(s); await pop(`<div class="small sk">${face(pl.ch, e.p, 'happy')}<p><b>得意わざ</b>${esc(e.text)}</p></div>`, { time: 1100 }); break;
       case 'final': this.extended = false; this.hud(s); await finale(e.res, s, () => on() && !this.extended); break;
@@ -210,11 +215,11 @@ export class Stage {
   async ticketMenu(p, req, s) {
     for (;;) {
       if (!p.tickets.length) { await sheet('<h2 class="hd">きっぷ入れ</h2><p class="mt">まだ1枚もない。黄色い「きっぷ売り場」に止まろう！</p>'); return null; }
-      const r = await sheet(`<h2 class="hd">きっぷ入れ<small>${p.tickets.length}/8枚</small></h2>${req.used ? '<p class="mt">この番は、もうきっぷを使った。</p>' : ''}<div class="tlist">${p.tickets.map((id, i) => `<button data-r="${i}" ${req.used ? 'disabled' : ''}>${TIC(id)}<div><small class="${TICKETS[id].kind}">${KIND[TICKETS[id].kind]}</small><p>${TICKETS[id].desc}</p></div></button>`).join('')}</div>`);
+      const r = await sheet(`<h2 class="hd">きっぷ入れ<small>${p.tickets.length}/8枚</small></h2>${req.lock ? '<p class="mt">鍵をかけられて、この番はきっぷを使えない。</p>' : req.used ? '<p class="mt">この番は、もうきっぷを使った。</p>' : ''}<div class="tlist">${p.tickets.map((id, i) => `<button data-r="${i}" ${req.used ? 'disabled' : ''}>${TIC(id)}<div><small class="${TICKETS[id].kind}">${KIND[TICKETS[id].kind]}</small><p>${TICKETS[id].desc}</p></div></button>`).join('')}</div>`);
       if (r == null) return null; const t = p.tickets[+r], T = TICKETS[t]; let arg;
       if (T.arg === 'foe') { const x = await sheet(`<h2 class="hd">だれに使う？</h2><div class="who">${s.players.filter(q => q !== p).map(q => `<button data-r="${q.i}" style="--c:${SEAT_COLORS[q.i]}">${face(q.ch, q.i)}<b>${esc(q.name)}</b><small>${yen(assetsOf(s, q.i))}</small></button>`).join('')}</div>`); if (x == null) continue; arg = +x; }
-      else if (T.arg === 'num') { const x = await sheet(`<h2 class="hd">いくつ進む？</h2><p class="mt">お祭りの町まで あと${distFrom(s.fest, s.cfg.world)[p.pos]}</p><div class="nums">${[1, 2, 3, 4, 5, 6].map(n => `<button data-r="${n}">${n}</button>`).join('')}</div>`); if (x == null) continue; arg = +x; }
-      else if (T.arg === 'region') { const x = await sheet(`<h2 class="hd">どの地方へ飛ぶ？</h2><p class="mt">お祭りは ${REGIONS[TOWNS[s.fest].region].name}の ${TOWNS[s.fest].name}</p><div class="regs">${Object.entries(REGIONS).filter(([k]) => s.cfg.world || !OVERSEAS.includes(k)).map(([k, v]) => `<button data-r="${k}" style="--c:${v.color}">${v.name}</button>`).join('')}</div>`); if (x == null) continue; arg = x; }
+      else if (T.arg === 'num' || T.arg === 'num2') { const x = await sheet(`<h2 class="hd">いくつ進む？</h2><p class="mt">お祭りの町まで あと${distFrom(s.fest, s.cfg.world)[p.pos]}</p><div class="nums">${[1, 2, 3, 4, 5, 6].map(n => T.arg === 'num2' ? n + 6 : n).map(n => `<button data-r="${n}">${n}</button>`).join('')}</div>`); if (x == null) continue; arg = +x; }
+      else if (T.arg === 'region') { const x = await sheet(`<h2 class="hd">${t === 'tsuhan' ? 'どの地方のお店を買う？' : 'どの地方へ飛ぶ？'}</h2><p class="mt">お祭りは ${REGIONS[TOWNS[s.fest].region].name}の ${TOWNS[s.fest].name}</p><div class="regs">${Object.entries(REGIONS).filter(([k]) => s.cfg.world || !OVERSEAS.includes(k)).map(([k, v]) => `<button data-r="${k}" style="--c:${v.color}">${v.name}</button>`).join('')}</div>`); if (x == null) continue; arg = x; }
       else { const x = await sheet(`<div class="use">${TIC(t)}<p>${T.desc}</p></div><div class="row"><button class="btn" data-r="">もどる</button><button class="btn red" data-r="y">使う</button></div>`, { cls: 'mid', close: false }); if (x == null) continue; }
       return arg === undefined ? { t } : { t, arg };
     }
@@ -240,7 +245,7 @@ export class Stage {
     const draw = w => { $('.shops', w).innerHTML = T.shops.map(row).join(''); const v = buyPreview(s, p.i, ...pick(), !!req.bargain);
       $('.tot', w).innerHTML = `<div><small>のこる現金</small><b class="${v.warn ? 'neg' : ''}">${yen(v.cash)}</b></div><div><small>1年の収益</small><b>${yen(v.incomeBefore)}</b>${sel.size ? `<strong class="pos">＋${yen(v.incomeAfter - v.incomeBefore)}</strong>` : ''}</div>${v.mono ? `<p class="up">町おこし達成！ ${T.name}の収益が2倍</p>` : ''}${v.combos.slice(0, 2).map(c => `<p class="up">「${KINDS[c.kind].name}」${c.n}軒！ この業種の収益＋${pct(c.rate)}</p>`).join('')}${v.combos.length > 2 ? `<p class="up">ほか${v.combos.length - 2}業種ものれん会アップ！</p>` : ''}${v.warn ? `<p class="warn">${esc(v.warn)}</p>` : ''}`; $('.ok', w).textContent = sel.size ? `${yen(sum())}で買う` : '買わない'; };
     const free = T.shops.filter(i => s.own[i] < 0 || s.own[i] === p.i).length === T.shops.length;
-    const r = await sheet(`<div class="town"><span>${mark(T.mark)}</span><div><small>${T.pref}・${REGIONS[T.region].name}</small><h2>${T.name}</h2></div></div>${req.bargain ? '<p class="sale">そろばん効果で半額！</p>' : ''}${free ? '<p class="mt">ぜんぶ集めると「町おこし」。この町の収益が2倍！</p>' : ''}<div class="shops"></div><div class="tot"></div><div class="row"><button class="btn sm" data-a="all">買えるだけ</button><button class="btn red ok" data-r="ok"></button></div>`, {
+    const r = await sheet(`<div class="town"><span>${mark(T.mark)}</span><div><small>${T.pref}・${REGIONS[T.region].name}</small><h2>${T.name}</h2></div></div>${req.bargain ? '<p class="sale">そろばん効果で半額！</p>' : ''}${ecoOf(s)?.price ? `<p class="sale">${ecoOf(s).name}で${ecoOf(s).price < 100 ? `お店が${100 - ecoOf(s).price}％引き` : `お店が${ecoOf(s).price - 100}％高い`}</p>` : ''}${free ? '<p class="mt">ぜんぶ集めると「町おこし」。この町の収益が2倍！</p>' : ''}<div class="shops"></div><div class="tot"></div><div class="row"><button class="btn sm" data-a="all">買えるだけ</button><button class="btn red ok" data-r="ok"></button></div>`, {
       close: false, on: {
         init: draw, t: (b, w) => { const i = +b.dataset.i; sel.has(i) ? sel.delete(i) : sel.add(i); draw(w); },
         all: (b, w) => { sel.clear(); for (const i of [...T.shops].sort((a, b) => cost(a) - cost(b))) if (s.own[i] < 0 && sum() + cost(i) <= p.cash) sel.add(i); draw(w); },
@@ -248,6 +253,11 @@ export class Stage {
     });
     if (r == null) return { buy: [], up: [] };
     const [buy, up] = pick(); return { buy, up };
+  }
+  async ask_choose(p, req, s) {
+    const T = req.town >= 0 ? TOWNS[req.town] : null; se('turn');
+    const r = await sheet(`<div class="chs"><span>${T ? mark(T.mark) : face(p.ch, p.i)}</span><div><small>${T ? T.name + 'だけのできごと' : 'とつぜんのできごと'}</small><p>${esc(req.text)}</p></div></div>${req.note ? `<p class="mt">${esc(req.note)}<br>いまの現金 ${yen(p.cash)}</p>` : ''}<div class="row chr"><button class="btn" data-r="1">${esc(req.opts[1])}</button><button class="btn red" data-r="0">${esc(req.opts[0])}</button></div>`, { cls: 'mid', close: false });
+    return { n: r == null ? 1 : +r };
   }
   async ask_pick(p, req) { se('ticket'); return { id: await sheet(`<h2 class="hd">きっぷ売り場</h2><p class="mt">1枚えらんで持っていける</p><div class="tlist">${req.list.map(id => `<button data-r="${id}">${TIC(id)}<div><small class="${TICKETS[id].kind}">${KIND[TICKETS[id].kind]}</small><p>${TICKETS[id].desc}</p></div></button>`).join('')}</div>`, { close: false }) }; }
   async ask_discard(p, req) { return { id: await sheet(`<h2 class="hd">きっぷ入れがいっぱい！</h2><p class="mt">「${TICKETS[req.id].name}」と入れかえるきっぷは？</p><div class="tlist slim">${p.tickets.map(id => `<button data-r="${id}">${TIC(id)}</button>`).join('')}</div><button class="btn wide" data-r="">新しいきっぷをあきらめる</button>`, { close: false }) }; }
@@ -262,9 +272,13 @@ export class Stage {
   async company(pi) {
     const s = this.s; for (;;) {
       const p = s.players[pi], own = shopsOf(s, pi), by = {}; own.forEach(i => (by[SHOPS[i].town] ||= []).push(i));
-      const r = await sheet(`<div class="tabs">${s.players.map(q => `<button data-r="p${q.i}" class="${q.i === pi ? 'on' : ''}" style="--c:${SEAT_COLORS[q.i]}">${face(q.ch, q.i)}</button>`).join('')}</div><h2 class="hd">${esc(p.name)}商会<small>${ranking(s).indexOf(pi) + 1}位</small></h2><div class="facts"><div><small>総資産</small><b>${yen(assetsOf(s, pi))}</b></div><div><small>持っている現金</small><b>${yen(p.cash)}</b></div><div><small>お店の収益（1年）</small><b>${yen(incomeOf(s, pi))}</b></div><div><small>お祭り一番乗り</small><b>${p.arrive}回</b></div></div>${this.deep(s, pi)}<button class="btn wide" data-r="st">スタンプ帳を見る（${p.stamps.length}か所）</button><h3>きっぷ</h3><div class="tics">${p.tickets.map(TIC).join('') || '<p class="mt">なし</p>'}</div><h3>お店 ${own.length}軒</h3><div class="owned">${Object.entries(by).map(([t, a]) => `<div><b>${TOWNS[t].name}${townOwner(s, +t) === pi ? '<i>町おこし</i>' : ''}</b>${a.map(i => `<p><span>${kd(s, i)}${SHOPS[i].name}${s.lv[i] ? `（${LV_NAME[s.lv[i]]}）` : ''}</span><em>${yen(shopIncome(s, i))}</em></p>`).join('')}</div>`).join('') || '<p class="mt">まだお店を持っていない</p>'}</div>`, { cls: 'full' });
+      const r = await sheet(`<div class="tabs">${s.players.map(q => `<button data-r="p${q.i}" class="${q.i === pi ? 'on' : ''}" style="--c:${SEAT_COLORS[q.i]}">${face(q.ch, q.i)}</button>`).join('')}</div><h2 class="hd">${esc(p.name)}商会<small>${ranking(s).indexOf(pi) + 1}位</small></h2><div class="facts"><div><small>総資産</small><b>${yen(assetsOf(s, pi))}</b></div><div><small>持っている現金</small><b>${yen(p.cash)}</b></div><div><small>お店の収益（1年）</small><b>${yen(incomeOf(s, pi))}</b></div><div><small>お祭り一番乗り</small><b>${p.arrive}回</b></div></div>${this.now(p)}${this.deep(s, pi)}<button class="btn wide" data-r="st">スタンプ帳を見る（${p.stamps.length}か所）</button><h3>きっぷ</h3><div class="tics">${p.tickets.map(TIC).join('') || '<p class="mt">なし</p>'}</div><h3>お店 ${own.length}軒</h3><div class="owned">${Object.entries(by).map(([t, a]) => `<div><b>${TOWNS[t].name}${townOwner(s, +t) === pi ? '<i>町おこし</i>' : ''}</b>${a.map(i => `<p><span>${kd(s, i)}${SHOPS[i].name}${s.lv[i] ? `（${LV_NAME[s.lv[i]]}）` : ''}</span><em>${yen(shopIncome(s, i))}</em></p>`).join('')}</div>`).join('') || '<p class="mt">まだお店を持っていない</p>'}</div>`, { cls: 'full' });
       if (r == null) return; if (r === 'st') await this.stamps(pi, s); else pi = +r[1];
     }
+  }
+  now(p) { // いま列車についている効果
+    const a = [p.guard && '風よけお守り', p.tairyo && '大漁旗（みのり3倍）', p.fes && '次のお祭り賞金1.5倍', p.safe > 0 && `保険 あと${p.safe}回`, p.boost && `進む数＋${p.boost.add} あと${p.boost.n}回`, p.slow > 0 && `のろのろ あと${p.slow}回`, p.lock > 0 && `きっぷ使えず あと${p.lock}回`, p.stop > 0 && '次の番はお休み'].filter(Boolean);
+    return a.length ? `<h3>いまの効果</h3><ul class="gl">${a.map(x => `<li>${x}</li>`).join('')}</ul>` : '';
   }
   deep(s, pi) { // 得意わざ・あと少しの目標・のれん会
     const k = skillOf(s, pi), g = goals(s, pi);
@@ -288,6 +302,9 @@ export const HELP = `<h2 class="hd">あそびかた</h2><div class="help">
 <h3>お祭りの町</h3><p>屋台が立っている町へ一番乗りすると、大きなごほうび。目がぴったりでなくても、通りかかれば到着！</p>
 <h3>駅のしるし</h3>${Object.entries(SPACE).filter(([k]) => k !== 'town').map(([k, v]) => `<div class="hk"><span>${nodeIcon(k)}</span><p><b>${v.name}</b>${{ gain: 'お金が増える。秋はとくに多い', loss: 'お金が減る。冬はとくに多い', ticket: 'きっぷを3枚から1枚えらべる', onsen: 'ビュー太を追いはらえる', event: 'なにが起きるかわからない' }[k]}</p></div>`).join('')}
 <h3>台風小僧ビュー太</h3><div class="hk"><span>${typhoon(1)}</span><p><b>現金のにおいが大好き！</b>いちばん現金を持っている社長に近づき、くっつくと毎回いたずらする。お店を買って現金を減らす、湯けむり駅に止まる、だれかとすれちがってうつす、の3つで身を守ろう</p></div>
+<h3>その町だけのできごと</h3><p>町に止まると、その町でしか起きないできごとが起きることがある。お店を持っている町だと、もっと得するものも。</p>
+<h3>突発イベントと景気</h3><p>番のはじめに臨時収入や思わぬ出費、毎月のはじめに列島しんぶん。景気が変わると、数か月のあいだ全員に効く（画面の上に出る）。</p>${Object.values(ECO).map(x => `<p class="ecl"><b>${x.name}</b>${x.effect}</p>`).join('')}<p>起きやすさは、はじめる時の画面と、ゲーム中の「メニュー → せってい」で、なし・少なめ・ふつう・多めから選べる。</p>
+<h3>きっぷ 全${Object.keys(TICKETS).length}種</h3>${['move', 'help', 'foe'].map(k => `<h4>${KIND[k]}</h4>${Object.values(TICKETS).filter(t => t.kind === k).map(t => `<p class="ecl"><b>${t.name}</b>${t.desc}</p>`).join('')}`).join('')}
 <h3>町おこし</h3><p>町のお店をぜんぶ集めると収益が2倍。もう一度止まれば増築もできる。収益は<b>毎年3月の終わり</b>に入る。</p>
 <h3>のれん会</h3><p>お店には業種がある（${Object.values(KINDS).map(k => k.icon + '＝' + k.name).join('、')}）。同じ業種を全国で集めると、その業種のお店ぜんぶの収益が上がる。ひとつの町を集めるか、業種をそろえるか、作戦のたてどころ！</p>
 <h3>社長の得意わざ</h3>${CHARS.map((c, i) => `<div class="hk"><span>${face(i, i % 4)}</span><p><b>${c.name}「${c.skill.name}」</b>${c.skill.text}</p></div>`).join('')}

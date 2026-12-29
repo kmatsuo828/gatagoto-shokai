@@ -4,6 +4,7 @@ import { CHARS, TOWNS, SHOPS, KINDS, TICKETS, GAIN_TEXT, LOSS_TEXT, NEWS } from 
 import { Game, newState, SAVE_VERSION, comboOf, shopIncome, incomeOf, shopPrice, upPrice, townOwner } from '../web/js/engine.js';
 import { moveAdvice, goals, skillOf, buyPreview } from '../web/js/advice.js';
 import { NODES } from '../web/js/geo.js';
+import { TOWN_EVENTS, SURPRISE, MORE_NEWS, ECO, evLevel } from '../web/js/events.js';
 
 function fixture(ch = 0, cfg = {}, ask = () => ({})) {
   const s = newState({ years: 3, seed: 17, skill: true, combo: true, ...cfg,
@@ -217,4 +218,62 @@ test('延長の答えがおかしい時は終わる', async () => {
     const s = newState({ years: 1, seed: 3, players: [0, 1].map(ch => ({ name: 'P', ch, kind: 'cpu' })) });
     await new Game(s, { emit() {}, extend: () => bad }).run(); assert.equal(s.year, 1); assert.equal(s.over, true);
   }
+});
+
+test('町だけのできごとは全部の町に2件以上。文の重なりなし。きっぷは37種', () => {
+  assert.equal(TOWN_EVENTS.length, TOWNS.length);
+  TOWN_EVENTS.forEach((e, i) => assert.ok(e.length >= 2, TOWNS[i].name));
+  const all = [...TOWN_EVENTS.flat(), ...SURPRISE].map(e => e.text);
+  assert.equal(new Set(all).size, all.length); assert.ok(all.every(t => t.length <= 48));
+  assert.ok(MORE_NEWS.length >= 26 && Object.keys(ECO).length >= 8);
+  assert.equal(Object.keys(TICKETS).length, 37);
+  assert.equal(new Set(Object.values(TICKETS).map(t => t.icon)).size, 37);
+});
+
+test('起きやすさ「なし」では突発・町・景気・新聞が出ない。古い記録は「ふつう」', async () => {
+  assert.equal(evLevel({ cfg: {} }), 2);
+  for (const v of ['3', 9, -1, null]) assert.equal(newState({ players: [{ ch: 0 }], events: v }).cfg.events, 2);
+  const count = async events => {
+    const seen = {}, s = newState({ years: 3, world: true, seed: 5, events, players: [0, 1, 2].map(ch => ({ name: 'P' + ch, ch, kind: 'cpu', lv: 2 })) });
+    if (events === undefined) delete s.cfg.events;
+    await new Game(s, { emit: e => { seen[e.t] = (seen[e.t] || 0) + 1; } }).run();
+    return ['local', 'sudden', 'news', 'eco'].reduce((a, k) => a + (seen[k] || 0), 0);
+  };
+  const n = [await count(0), await count(1), await count(2), await count(3)];
+  assert.equal(n[0], 0); assert.ok(n[1] > 0 && n[1] < n[2] && n[2] < n[3], n.join());
+  assert.ok(await count(undefined) > n[1]);
+});
+
+test('全部の町のできごとを、店なし・店ありで実行しても壊れない', async () => {
+  for (const own of [false, true]) for (const answer of [0, 1]) for (let t = 0; t < TOWNS.length; t++) for (const e of TOWN_EVENTS[t]) {
+    const { s, g, p, events } = fixture(0, { world: true }, (_, r) => r.k === 'choose' ? { n: answer } : {});
+    p.pos = t; p.cash = 1e6; if (own) TOWNS[t].shops.forEach(i => { s.own[i] = 0; });
+    if (s.fest === t) s.fest = t + 1;
+    await g.effect(p, e, t);
+    assert.ok(Number.isInteger(p.cash) && p.cash >= 0, e.text); assert.doesNotMatch(JSON.stringify(events), /undefined|NaN/);
+    if (!/^[賭飛]/.test(e.fx)) assert.ok(events.some(x => x.t === 'local' && x.town === t), e.text);
+  }
+});
+
+test('景気はお店の値段・賞金・サイコロに効き、期限が来ると元にもどる', async () => {
+  const { s, g, p, events } = fixture();
+  const base = shopPrice(s, 1, 0), prize = g.prize();
+  s.eco = { k: 'down', left: 2 }; assert.equal(shopPrice(s, 1, 0), base * 0.8);
+  s.eco = { k: 'fest', left: 2 }; assert.equal(g.prize(), Math.round(prize * 1.6 / 100) * 100);
+  s.eco = { k: 'jam', left: 2 }; g.int = () => 1; g.land = async () => {}; s.cfg.events = 0;
+  await g.turn(); assert.equal(events.find(e => e.t === 'dice').n, 1);
+  await g.economy(); assert.ok(s.eco); await g.economy(); assert.equal(s.eco, null); assert.equal(shopPrice(s, 1, 0), base);
+  assert.equal(events.at(-1).end, 'ダイヤの乱れ');
+});
+
+test('保険は3回まで。前祝いは1回だけ。鍵をかけられた番はきっぷを使えない', async () => {
+  const { s, g, p } = fixture(0, { events: 0 });
+  await g.useTicket(p, { t: 'hoken' }); const c = p.cash;
+  for (let i = 0; i < 3; i++) await g.money(p, -500, 'x', 'loss');
+  assert.equal(p.cash, c); await g.money(p, -500, 'x', 'loss'); assert.equal(p.cash, c - 500);
+  const v = g.prize(); await g.useTicket(p, { t: 'maeiwai' }); const c2 = p.cash; await g.arrive(p);
+  assert.equal(p.cash - c2, Math.round(v * 1.5)); assert.equal(p.fes, 0);
+  const reqs = [], x = fixture(0, { events: 0 }, (_, r) => { reqs.push(r); return r.k === 'main' ? { t: 'dice4' } : {}; });
+  x.p.tickets = ['dice4']; x.p.lock = 1; x.g.land = async () => {}; await x.g.turn();
+  assert.deepEqual(x.p.tickets, ['dice4']); assert.equal(reqs[0].used, true); assert.equal(x.p.lock, 0);
 });
