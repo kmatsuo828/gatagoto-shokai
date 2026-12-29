@@ -277,3 +277,14 @@ test('保険は3回まで。前祝いは1回だけ。鍵をかけられた番は
   x.p.tickets = ['dice4']; x.p.lock = 1; x.g.land = async () => {}; await x.g.turn();
   assert.deepEqual(x.p.tickets, ['dice4']); assert.equal(reqs[0].used, true); assert.equal(x.p.lock, 0);
 });
+
+test('お祭りの町は、ぴったりの目の時だけ到着。設定で通りかかっても到着にできる', async () => {
+  const to = 5, from = NODES[NODES[to].next[0]].i; // 札幌のとなりの駅
+  for (const [exact, n, hit] of [[undefined, 1, true], [undefined, 2, false], [true, 2, false], [false, 2, true]]) {
+    const { s, g, p, events } = fixture(0, { events: 0 }, (_, r) => r.k === 'move' ? { to: r.opts.includes(to) ? to : r.opts[0] } : {});
+    if (exact === undefined) delete s.cfg.exact; else s.cfg.exact = exact;
+    s.fest = to; p.pos = from; p.prev = -1; g.int = () => n; g.newFest = () => {}; g.shopping = async () => {}; g.happening = async () => {};
+    const land = g.land; g.land = async (q, b) => { if (q.pos === to) await land.call(g, q, b); };
+    await g.turn(); assert.equal(events.some(e => e.t === 'arrive'), hit, exact + ' ' + n);
+  }
+});

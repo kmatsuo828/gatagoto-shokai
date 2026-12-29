@@ -14,7 +14,7 @@ const ISLES = TOWNS.filter(t => t.region === 'islands');
 export function newState(cfg) {
   return {
     v: SAVE_VERSION, rng: (cfg.seed ?? Math.floor(Math.random() * 2 ** 31)) >>> 0,
-    cfg: { years: cfg.years, world: !!cfg.world, typhoon: cfg.typhoon !== false, skill: cfg.skill === true, combo: cfg.combo === true, events: evLevel({ cfg }) },
+    cfg: { years: cfg.years, world: !!cfg.world, typhoon: cfg.typhoon !== false, skill: cfg.skill === true, combo: cfg.combo === true, events: evLevel({ cfg }), exact: cfg.exact !== false },
     year: 1, month: 0, pi: 0, fest: -1, festNo: 0, festDist: 12, over: false,
     players: cfg.players.map((p, i) => ({
       i, name: p.name, ch: p.ch, kind: p.kind, lv: p.lv || 2, auto: false, cash: 10000, pos: 0, prev: -1,
@@ -30,6 +30,8 @@ export const monthName = m => ((m + 3) % 12) + 1;
 export const yearScale = s => 1 + (s.year - 1) * 0.3;
 // 突発イベントのお金は、会社が育つほど大きくする（長い年数でも手ごたえが残るように）
 export const evScale = s => Math.max(yearScale(s), s.players.reduce((a, p) => a + incomeOf(s, p.i), 0) / s.players.length / 50000);
+// お祭りの町で止まれるのは、目がぴったりの時だけ。exact:false なら通りかかっても到着（古い記録には無いのでぴったり）
+export const festStop = s => s.cfg.exact === false ? s.fest : -1;
 export const inPlay = (s, t) => s.cfg.world || !TOWNS[t].abroad;
 export const townOwner = (s, t) => {
   const o = s.own[TOWNS[t].shops[0]];
@@ -212,7 +214,7 @@ export class Game {
       if (ed) { n = Math.max(1, n + ed); notes.push(`${ecoOf(s).name}${ed > 0 ? '＋' + ed : '−' + -ed}`); }
       await this.emit('dice', { p: p.i, vals, n, halved, fixed, ...(notes.length ? { note: notes.join('　') } : {}) });
       if (knack) await this.emit('skill', { p: p.i, text: knack });
-      const opts = reach(p.pos, n, s.fest, s.cfg.world), keys = [...opts.keys()];
+      const opts = reach(p.pos, n, festStop(s), s.cfg.world), keys = [...opts.keys()];
       let to = keys.length === 1 ? keys[0] : (await this.ask(p, { k: 'move', n, opts: keys, bargain }))?.to;
       if (!opts.has(to)) to = keys[0];
       await this.travel(p, opts.get(to));
@@ -635,7 +637,7 @@ export class Game {
   }
 
   async moreNews(n, own, grow) {
-    const s = this.s, g = s.players.map(() => 0), P = s.players, y = 100 * yearScale(s); let text = n.t, extra = null;
+    const s = this.s, g = s.players.map(() => 0), P = s.players, y = 100 * yearScale(s); let text = n.t;
     const cut = (i, v) => { g[i] -= Math.max(0, Math.min(this.loss(P[i], Math.round(v)), Math.floor(P[i].cash / 2))); };
     if (n.k === 'all') P.forEach((p, i) => { if (n.v > 0) g[i] = this.amt(n.v); else cut(i, this.amt(-n.v)); });
     else if (n.k === 'perShop') own.forEach(i => { g[s.own[i]] += Math.round(n.v * y); });
@@ -653,9 +655,8 @@ export class Game {
     else if (n.k === 'poor') g[[...P].sort((a, b) => a.cash - b.cash || a.i - b.i)[0].i] = this.amt(n.v);
     else if (n.k === 'slowAll') P.forEach(p => { p.slow = Math.max(p.slow, 1); });
     else if (n.k === 'guardAll') P.forEach(p => { p.guard = 1; });
-    else if (n.k === 'festMove') extra = async () => { this.newFest(); await this.emit('fest', { town: s.fest, prize: this.prize() }); };
     g.forEach((v, i) => { P[i].cash += v; if (v > 0) P[i].earned += v; });
-    await this.emit('news', { text, gains: g }); if (extra) await extra();
+    await this.emit('news', { text, gains: g });
   }
 
   // ビュー太は、いちばん現金を持っている社長へ寄っていく

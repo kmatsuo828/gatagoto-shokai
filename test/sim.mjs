@@ -7,7 +7,7 @@ const N = +process.argv[2] || 40, Y = +process.argv[3] || 5, W = process.argv[4]
 const ev = {}, win = [0, 0, 0, 0], tot = []; let arr = 0, bad = 0, stamps = 0, pf = 0, inc = 0, blown = 0; const t0 = Date.now();
 for (let g = 0; g < N; g++) {
   const lv = [0, 1, 2, 3].map(i => [1, 2, 3, 2][(i + g) % 4]);
-  const s = newState({ ...(on ? { skill: true, combo: true } : {}), seed: g * 7919 + 1, years: Y, world: W, events: E, players: lv.map((l, i) => ({ name: 'P' + i, ch: on ? (i + g) % 8 : i, kind: 'cpu', lv: l })) });
+  const s = newState({ ...(on ? { skill: true, combo: true } : {}), seed: g * 7919 + 1, years: Y, world: W, events: E, exact: !process.argv.includes('--pass'), players: lv.map((l, i) => ({ name: 'P' + i, ch: on ? (i + g) % 8 : i, kind: 'cpu', lv: l })) });
   const G = new Game(s, {
     emit: async (e, st) => {
       ev[e.t] = (ev[e.t] || 0) + 1;

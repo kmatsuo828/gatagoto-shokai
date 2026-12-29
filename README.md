@@ -22,6 +22,7 @@
 node test/sim.mjs 100 3 0   # CPどうしの自動対戦でルールとバランスを検査
 node --test test/review.mjs test/features.mjs  # 見つかった不具合の再発検査
 node test/events.mjs         # 突発イベント・景気・新しいきっぷの画面を縦・横・小型で撮影
+node test/buyall.mjs         # 「買えるだけ」で、買える店と増築がすべて選ばれるかを全町で確認
 node tools/make-sw.mjs      # 公開前: オフライン用の sw.js を更新
 node android/build.mjs      # APKを作る（JDK 17 と Android build-tools が必要）
 ```

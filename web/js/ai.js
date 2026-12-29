@@ -1,7 +1,7 @@
 // CP（コンピューター）の考え方。強さ 1=のんびり 2=ふつう 3=やりて
 import { TOWNS, SHOPS, TICKETS } from './data.js';
 import { NODES, distFrom, reach } from './geo.js';
-import { assetsOf, ranking, shopIncome, shopsOf, shopValue, townOwner, upPrice, shopPrice, incomeOf, comboOf, skillId, stampValue } from './engine.js';
+import { assetsOf, ranking, shopIncome, shopsOf, shopValue, townOwner, upPrice, shopPrice, incomeOf, comboOf, skillId, stampValue, festStop } from './engine.js';
 
 const memo = { key: '', d: null };
 export const festDist = s => { const k = s.fest + ':' + s.cfg.world; if (memo.key !== k) { memo.key = k; memo.d = distFrom(s.fest, s.cfg.world); } return memo.d; };
@@ -32,7 +32,7 @@ function main(s, p, req, rnd) {
   const foes = s.players.filter(q => q !== p).sort((a, b) => assetsOf(s, b.i) - assetsOf(s, a.i)), top = foes[0];
   const near = foes.reduce((a, b) => fd[a.pos] <= fd[b.pos] ? a : b);
   if (has('exact') && d <= 6 && d >= 1 && (!p.slow || p.lv > 1)) return T('exact', d);
-  if (has('exact') && s.ty.on === p.i) for (let k = 1; k <= 6; k++) for (const n of reach(p.pos, k, s.fest, s.cfg.world).keys()) if (NODES[n].type === 'onsen') return T('exact', k);
+  if (has('exact') && s.ty.on === p.i) for (let k = 1; k <= 6; k++) for (const n of reach(p.pos, k, festStop(s), s.cfg.world).keys()) if (NODES[n].type === 'onsen') return T('exact', k);
   if (has('exact2') && d >= 7 && d <= 12) return T('exact2', d);
   if (has('onsengo') && s.ty.on === p.i) return T('onsengo');
   if (has('maeiwai') && d <= 9 && !p.fes) return T('maeiwai');

@@ -248,7 +248,11 @@ export class Stage {
     const r = await sheet(`<div class="town"><span>${mark(T.mark)}</span><div><small>${T.pref}・${REGIONS[T.region].name}</small><h2>${T.name}</h2></div></div>${req.bargain ? '<p class="sale">そろばん効果で半額！</p>' : ''}${ecoOf(s)?.price ? `<p class="sale">${ecoOf(s).name}で${ecoOf(s).price < 100 ? `お店が${100 - ecoOf(s).price}％引き` : `お店が${ecoOf(s).price - 100}％高い`}</p>` : ''}${free ? '<p class="mt">ぜんぶ集めると「町おこし」。この町の収益が2倍！</p>' : ''}<div class="shops"></div><div class="tot"></div><div class="row"><button class="btn sm" data-a="all">買えるだけ</button><button class="btn red ok" data-r="ok"></button></div>`, {
       close: false, on: {
         init: draw, t: (b, w) => { const i = +b.dataset.i; sel.has(i) ? sel.delete(i) : sel.add(i); draw(w); },
-        all: (b, w) => { sel.clear(); for (const i of [...T.shops].sort((a, b) => cost(a) - cost(b))) if (s.own[i] < 0 && sum() + cost(i) <= p.cash) sel.add(i); draw(w); },
+        all: (b, w) => { // 空き店を安い順に、残ったお金で自分のお店の増築も
+          sel.clear(); const by = [...T.shops].sort((a, b) => cost(a) - cost(b));
+          for (const ok of [i => s.own[i] < 0, i => s.own[i] === p.i && s.lv[i] < 2]) for (const i of by) if (ok(i) && sum() + cost(i) <= p.cash) sel.add(i);
+          draw(w);
+        },
       },
     });
     if (r == null) return { buy: [], up: [] };
@@ -291,7 +295,7 @@ export class Stage {
 }
 
 const GUIDE = {
-  main: s => ['まずはサイコロ！', `赤い「サイコロ」を押すと列車が進みます。めざすのは、お祭りの町 <b>${TOWNS[s.fest].name}</b>。「きっぷ」を使うと、もっと速く進めることも。`],
+  main: s => ['まずはサイコロ！', `赤い「サイコロ」を押すと列車が進みます。めざすのは、お祭りの町 <b>${TOWNS[s.fest].name}</b>。${s.cfg.exact === false ? '' : 'ぴったりの目で止まると到着です。'}「きっぷ」を使うと、もっと速く進めることも。`],
   move: () => ['行き先をえらぼう', '光っている駅のどれかへ進めます。迷ったら、<b>「おすすめ」のまま「ここへ行く」</b>で大丈夫。慣れたら、お店やきっぷも狙ってみましょう。'],
   shop: s => ['お店を買おう', `お店は毎年3月の終わりにお金を生みます。同じ町をぜんぶ集めると<b>収益2倍</b>${s.cfg.combo ? '、同じ業種を全国で集めても<b>収益アップ</b>' : ''}。現金は少し残しておくと安心です。`],
 };
@@ -299,7 +303,7 @@ export const HELP = `<h2 class="hd">あそびかた</h2><div class="help">
 <h3>めざすもの</h3><p>動物の社長になって列車で全国をめぐり、お店を集めて、決められた年数のあとに<b>いちばんのお金持ち会社</b>になれば優勝！</p>
 <h3>自分の番にすること</h3><ol><li>使いたければ「きっぷ」を1枚使う</li><li>サイコロをふる</li><li>光っている駅から行き先をえらぶ</li><li>止まった駅でお買い物やできごと</li></ol>
 <p>迷ったら「おすすめ」のままでOK。「つぎの目標」を押すと、その町が地図に出る。</p>
-<h3>お祭りの町</h3><p>屋台が立っている町へ一番乗りすると、大きなごほうび。目がぴったりでなくても、通りかかれば到着！</p>
+<h3>お祭りの町</h3><p>屋台が立っている町へ一番乗りすると、大きなごほうび。目がぴったりで止まらないと到着にならない。近づいたら「ぴたりきっぷ」や「大またきっぷ」の出番。通りかかっただけで到着にしたい時は、「メニュー → せってい」で変えられる。</p>
 <h3>駅のしるし</h3>${Object.entries(SPACE).filter(([k]) => k !== 'town').map(([k, v]) => `<div class="hk"><span>${nodeIcon(k)}</span><p><b>${v.name}</b>${{ gain: 'お金が増える。秋はとくに多い', loss: 'お金が減る。冬はとくに多い', ticket: 'きっぷを3枚から1枚えらべる', onsen: 'ビュー太を追いはらえる', event: 'なにが起きるかわからない' }[k]}</p></div>`).join('')}
 <h3>台風小僧ビュー太</h3><div class="hk"><span>${typhoon(1)}</span><p><b>現金のにおいが大好き！</b>いちばん現金を持っている社長に近づき、くっつくと毎回いたずらする。お店を買って現金を減らす、湯けむり駅に止まる、だれかとすれちがってうつす、の3つで身を守ろう</p></div>
 <h3>その町だけのできごと</h3><p>町に止まると、その町でしか起きないできごとが起きることがある。お店を持っている町だと、もっと得するものも。</p>
