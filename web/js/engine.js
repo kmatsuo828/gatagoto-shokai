@@ -96,6 +96,7 @@ export const prefsOf = p => PREFS.filter(f => p.stamps.some(t => TOWNS[t].pref =
 
 export function yen(v) {
   const n = Math.abs(Math.round(v)), o = Math.floor(n / 10000), m = n % 10000, f = x => x.toLocaleString('ja-JP');
+  if (o >= 10000) return (v < 0 ? '−' : '') + f(Math.floor(o / 10000)) + '兆' + (o % 10000 ? f(o % 10000) + '億' : '') + '円'; // 1兆円からは、万の位を出さない
   return (v < 0 ? '−' : '') + (o ? f(o) + '億' + (m ? f(m) + '万' : '') : f(m) + '万') + '円';
 }
 

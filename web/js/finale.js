@@ -3,7 +3,7 @@ import { SEAT_COLORS } from './data.js';
 import { face, token } from './art.js';
 import { yen } from './engine.js';
 import { se, bgm } from './audio.js';
-import { $, esc, opt, burst } from './ui.js';
+import { $, yenW, esc, opt, burst } from './ui.js';
 
 const CROWN = '<svg viewBox="0 0 100 62"><path d="M8 54 4 14l24 18L50 4l22 28 24-18-4 40z" fill="#ffcf3a" stroke="#2f2138" stroke-width="5" stroke-linejoin="round"/><path d="M10 54h80" stroke="#2f2138" stroke-width="7" stroke-linecap="round"/><circle cx="50" cy="38" r="6" fill="#e5352b"/><circle cx="27" cy="42" r="4.5" fill="#26a9c0"/><circle cx="73" cy="42" r="4.5" fill="#26a9c0"/></svg>';
 
@@ -31,7 +31,7 @@ export async function finale(r, s, on) {
   // 2. 各賞。だれが取るか、光が行ったり来たりして止まる
   for (const a of r.awards) {
     if (!live()) break; if (!a.who.length) continue;
-    show(`<div class="f-aw"><div class="cup">${CUP}</div><small>${a.why}</small><h1>${a.name}</h1><div class="f-row pick">${P.map(p => `<span data-i="${p.i}" style="--c:${C(p.i)}">${F(p.i)}<b>${N(p.i)}</b></span>`).join('')}</div><p class="pz">賞金<b>${yen(a.v)}</b></p></div>`);
+    show(`<div class="f-aw"><div class="cup">${CUP}</div><small>${a.why}</small><h1>${a.name}</h1><div class="f-row pick">${P.map(p => `<span data-i="${p.i}" style="--c:${C(p.i)}">${F(p.i)}<b>${N(p.i)}</b></span>`).join('')}</div><p class="pz">賞金<b>${yenW(a.v)}</b></p></div>`);
     const el = [...box.querySelectorAll('.pick span')]; se('drum', 1.9 / speed);
     let go = true; const end = wait(1900).then(() => { go = false; });
     for (let k = 0; go && live(); k++) { el.forEach((e, j) => e.classList.toggle('lit', j === k % el.length)); await beat(90 + k * 6); } await end;
@@ -44,14 +44,14 @@ export async function finale(r, s, on) {
   const max = Math.max(1, ...r.total), rank = r.rank;
   if (live()) {
     show(`<div class="f-race"><h2>いちばんのお金持ち会社は…？</h2><div class="cols">${P.map(p => `<div class="col" data-i="${p.i}" style="--c:${C(p.i)}"><em></em><div class="who">${F(p.i)}</div><div class="pole"><i></i></div><b>0円</b><small>${N(p.i)}</small></div>`).join('')}</div></div>`);
-    const cols = [...box.querySelectorAll('.col')], put = v => cols.forEach((c, i) => { $('.pole', c).style.height = Math.max(2, v[i] / max * 100) + '%'; $('b', c).innerHTML = yen(Math.round(v[i])).replace('億', '億<wbr>'); });
+    const cols = [...box.querySelectorAll('.col')], put = v => cols.forEach((c, i) => { $('.pole', c).style.height = Math.max(2, v[i] / max * 100) + '%'; $('b', c).innerHTML = yen(Math.round(v[i])).replace(/[兆億](?!円)/, '$&<wbr>'); });
     const run = async (from, to, t, together) => { // together=全員が同じ金額までいっしょにのび、少ない会社から止まる
       let go = true, tick = 0; const end = wait(t).then(() => { go = false; }), t0 = performance.now(), top = Math.max(...to);
       while (go && live()) { const k = Math.min(1, (performance.now() - t0) * speed / t), e = 1 - (1 - k) ** 2; put(to.map((v, i) => together ? Math.min(v, top * e) : from[i] + (v - from[i]) * e)); if (++tick % 5 === 0) se('tick'); await new Promise(res => setTimeout(res, 16)); }
       await end; if (w.isConnected) put(to);
     };
     put(P.map(() => 0)); await wait(700); se('drum', 4.2 / speed); await run(null, r.base, 4200, true); if (live()) se('cymbal'); await wait(700);
-    if (live() && r.total.some((v, i) => v > r.base[i])) { $('h2', box).textContent = '賞金をくわえると…！'; se('drum', 1.8 / speed); cols.forEach((c, i) => { const v = r.total[i] - r.base[i]; if (v) { $('em', c).innerHTML = '＋' + yen(v).replace('億', '億<wbr>'); c.classList.add('plus'); } }); await run(r.base, r.total, 1800); if (live()) se('cymbal'); await wait(700); }
+    if (live() && r.total.some((v, i) => v > r.base[i])) { $('h2', box).textContent = '賞金をくわえると…！'; se('drum', 1.8 / speed); cols.forEach((c, i) => { const v = r.total[i] - r.base[i]; if (v) { $('em', c).innerHTML = '＋' + yen(v).replace(/[兆億](?!円)/, '$&<wbr>'); c.classList.add('plus'); } }); await run(r.base, r.total, 1800); if (live()) se('cymbal'); await wait(700); }
     // 4. 下から順に発表
     if (live()) $('h2', box).textContent = '順位発表！';
     for (let k = rank.length - 1; k > 0 && live(); k--) { if (k === 1) { $('h2', box).textContent = '優勝は…！？'; se('drum', 1.8 / speed); await wait(1800); if (!live()) break; } const c = cols[rank[k]]; $('em', c).textContent = k + 1 + '位'; c.classList.remove('plus'); c.classList.add('out'); se('stamp'); if (k > 1) await wait(900); }
@@ -62,7 +62,7 @@ export async function finale(r, s, on) {
   if (live()) {
     const z = rank[0], order = [...r.rank].sort((a, b) => r.base[b] - r.base[a]), was = order.indexOf(z), gap = r.total[z] - r.total[rank[1]];
     const word = was > 0 ? `決算${was + 1}位から、賞金で大逆転！` : gap < r.total[z] * .08 ? `わずか${yen(gap)}の差！ 大接戦をせいした！` : gap > r.total[z] * .5 ? 'ぶっちぎりの大勝利！' : '堂々の優勝！';
-    w.classList.add('gold'); show(`<div class="f-win"><p class="word">${word}</p><div class="hero">${CROWN}${F(z, 'happy')}</div><small>日本一のお金持ち会社</small><h1>${N(z)}商会<br>優勝！！</h1><p class="sum">${yen(r.total[z])}</p></div><div class="parade"><div>${rank.map(i => token(P[i].ch, i)).reverse().join('')}</div></div>`);
+    w.classList.add('gold'); show(`<div class="f-win"><p class="word">${word}</p><div class="hero">${CROWN}${F(z, 'happy')}</div><small>日本一のお金持ち会社</small><h1>${N(z)}商会<br>優勝！！</h1><p class="sum">${yenW(r.total[z])}</p></div><div class="parade"><div>${rank.map(i => token(P[i].ch, i)).reverse().join('')}</div></div>`);
     bgm('win'); se('fanfare'); se('cheer'); drop(46); burst(9, 'big'); const t = setInterval(() => { if (!live()) return clearInterval(t); burst(3, 'big'); if (Math.random() < .5) se('cheer'); }, 1500);
     await beat(900); await wait(8600); clearInterval(t);
   }

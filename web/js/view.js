@@ -143,7 +143,7 @@ export class MapView {
     const u = lod ? .35 / Math.max(z, .1) : 1; g.lineCap = 'butt'; g.strokeStyle = INK; g.lineWidth = 13 * u; g.stroke(rails); g.strokeStyle = '#fff'; g.lineWidth = 7.5 * u; g.setLineDash([15 * u, 13 * u]); g.stroke(rails); g.lineCap = 'round'; g.lineWidth = 6 * u; g.setLineDash([.1, 16 * u]); g.stroke(seas); g.setLineDash([]);
     if (lod) this.drawFar(g, z, vis, W); else this.drawNodes(g, t, vis, W);
     this.drawHi(g, t, z); this.drawTokens(g, t, z, lod); this.layPins(z);
-    g.setTransform(d, 0, 0, d, 0, 0); this.drawArrow(g, t); this.drawPins(g, t); if (!lod) this.weather(g, dt, t);
+    g.setTransform(d, 0, 0, d, 0, 0); this.drawMarks(g, z, n => [(n.x - this.cam.x) * z + this.cx, (n.y - this.cam.y) * z + this.cy]); this.drawArrow(g, t); this.drawPins(g, t); if (!lod) this.weather(g, dt, t);
   }
   drawFar(g, z, vis, W) {
     const k = 1 / z; for (const n of NODES) if (n.town >= 0 && (W || !n.abroad) && vis(n.x, n.y)) { const o = townOwner(this.s, n.town); g.beginPath(); g.arc(n.x, n.y, 4.5 * k, 0, 7); g.fillStyle = o >= 0 ? SEAT_COLORS[o] : '#fff'; g.fill(); g.lineWidth = 1.8 * k; g.strokeStyle = INK; g.stroke(); }
@@ -189,6 +189,11 @@ export class MapView {
     }
   }
   // 縮尺が小さいとき: 社長の顔と名前の目印。重なったら横や上へよけ、線で本当の場所を指す
+  // まだスタンプのない町の印（赤い丸）。at は町の場所から画面の場所への変換
+  drawMarks(g, z, at) {
+    const m = this.marksOf?.(); if (!m) return; const r = Math.max(3.6, Math.min(9, 3 + z * 14));
+    for (const i of m) { const [x, y0] = at(NODES[i]), y = z > .1 ? y0 - r - 3 : y0; /* 町の名前にかぶせない */ if (x < -12 || y < -12 || x > this.w + 12 || y > this.h + 12) continue; g.beginPath(); g.arc(x, y, r + 2.6, 0, 7); g.fillStyle = INK; g.fill(); g.beginPath(); g.arc(x, y, r + 1.4, 0, 7); g.fillStyle = '#fff'; g.fill(); g.beginPath(); g.arc(x, y, r, 0, 7); g.fillStyle = '#e5352b'; g.fill(); }
+  }
   layPins(z) {
     const s = this.s; if (!s || this.demo || z >= (this.hi ? .3 : .5)) return this.pins = [];
     const L = this.inset.l + 6, R = this.w - this.inset.r - 6, U = this.inset.t + 6, B = this.h - this.inset.b - 6;

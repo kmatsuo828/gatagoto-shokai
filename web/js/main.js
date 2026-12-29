@@ -211,11 +211,21 @@ async function menu() {
   if (r === 'help') sheet(HELP, { cls: 'full stay' }); else if (r === 'set') settings(); else if (r === 'cpu') takeCpu(); else if (r === 'quit') { if (await ask2(guest ? '部屋から出る？' : 'タイトルへもどる？<br><small>この番のはじめまで保存ずみ。「つづきから」で再開できます</small>', 'もどる')) quit(); }
   else if (r?.[0] === 'a') setAuto(+r[1], !s.players[+r[1]].auto);
 }
+let stmWho = null, stmSet = null; const meOf = s => stage.mine(s.pi) ? s.pi : (s.players.find(p => stage.local?.(p.i)) || s.players[s.pi]).i;
 const click = (id, f) => $(id).addEventListener('click', () => { unlock(); se('tap'); f(); });
 click('#new', setup); click('#cont', resume); click('#online', online); click('#how', () => sheet(HELP, { cls: 'full' })); click('#conf', settings); click('#btnMenu', menu);
-  map.avoid = () => { const b = $('#btnBack'); if (b.hidden) return []; const r = b.getBoundingClientRect(); return [{ x: r.x + r.width / 2, y: r.y + r.height / 2, w: r.width + 6, h: r.height + 6 }]; };
-  click('#btnMap', () => { map.free ? back() : (map.overview(stage.s.cfg.world), $('#btnBack').hidden = false); }); click('#btnCo', () => { const s = stage.s; stage.company(stage.mine(s.pi) ? s.pi : (s.players.find(p => stage.local?.(p.i)) || s.players[s.pi]).i); });
-const back = () => { const s = stage.s; map.hi ? map.frame([s.players[s.pi].pos, ...map.hi.keys()]) : map.lookNode(s.players[s.pi].pos); $('#btnBack').hidden = true; }; click('#btnBack', back); click('#festbar', () => { if (stage.s) { map.lookNode(stage.s.fest); map.free = false; $('#btnBack').hidden = false; } });
+  map.avoid = () => { if ($('#btnBack').hidden) return []; return ['#btnBack', '#btnStm'].map(q => { const r = $(q).getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2, w: r.width + 6, h: r.height + 6 }; }); };
+  click('#btnMap', () => { map.free ? back() : (stmWho = null, map.overview(stage.s.cfg.world), $('#btnBack').hidden = false); }); click('#btnCo', () => { const s = stage.s; stage.company(meOf(s)); });
+// まだスタンプのない町の印。全体図や、地図を動かして見ている間だけ出す
+stage.onStampMap = pi => { stmWho = pi; conf.stm = true; store.set('conf', conf); map.overview(stage.s.cfg.world); $('#btnBack').hidden = false; };
+click('#btnStm', () => { conf.stm = conf.stm === false; store.set('conf', conf); });
+map.marksOf = () => {
+  const s = stage.s, b = $('#btnStm'); if (!s || $('#btnBack').hidden) return null;
+  const p = s.players[stmWho ?? meOf(s)], on = conf.stm !== false, k = [p.i, p.stamps.length, on, s.cfg.world].join();
+  if (k !== b.dataset.k) { b.dataset.k = k; stmSet = new Set(TOWNS.filter(t => (s.cfg.world || !t.abroad) && !p.stamps.includes(t.i)).map(t => t.i)); b.setAttribute('aria-pressed', on); b.innerHTML = `<i></i>${stmWho == null || stage.local?.(p.i) && s.players.filter(q => stage.local(q.i)).length < 2 ? '' : esc(p.name) + ' '}スタンプまだ<b>${stmSet.size}</b>か所${on ? '' : 'を出す'}`; }
+  return on ? stmSet : null;
+};
+const back = () => { const s = stage.s; stmWho = null; map.hi ? map.frame([s.players[s.pi].pos, ...map.hi.keys()]) : map.lookNode(s.players[s.pi].pos); $('#btnBack').hidden = true; }; click('#btnBack', back); click('#festbar', () => { if (stage.s) { map.lookNode(stage.s.fest); map.free = false; $('#btnBack').hidden = false; } });
 $('#rank').addEventListener('click', e => { const b = e.target.closest('[data-p]'); if (b) { se('tap'); stage.company(+b.dataset.p); } });
 addEventListener('keydown', e => { if (e.target.matches('input')) return; if (e.key === 'Escape') window.gameBack(); if ((e.key === ' ' || e.key === 'Enter') && !document.querySelector('.mask') && e.target === document.body) { const p = document.querySelector('.pop'); p ? p.done?.() : $('#btnDice').onclick?.(); } });
 // Androidの「もどる」ボタンから呼ばれる。false ならアプリを閉じてよい

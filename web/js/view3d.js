@@ -223,7 +223,7 @@ export class Map3D extends MapView {
       if (T.abroad && !W) continue; const n = NODES[T.i], [x, y0] = this.toScreen(n.x, n.y + 34, LH); if (!inV(x, y0)) continue; const o = townOwner(s, T.i), f = Math.max(11.5, Math.min(17, 15.5 * z / .78)), y = y0 + 4; if (trains.some(q => Math.abs(q[0] - x) < q[2] + 22 && Math.abs(q[1] - y - 8) < q[2])) continue; g.font = `800 ${f}px ${FONT}`; const w = g.measureText(T.name).width + 15; if (z < .7) { if (hit(x, y + f / 2 + 4, w, f + 14)) continue; boxes.push([x, y + f / 2 + 4, w, f + 14]); } g.fillStyle = INK; g.beginPath(); g.roundRect(x - w / 2 - 1.5, y - 1.5, w + 3, f + 10, 8); g.fill(); g.fillStyle = T.i === s.fest ? '#e5352b' : o >= 0 ? SEAT_COLORS[o] : '#fff'; g.beginPath(); g.roundRect(x - w / 2, y, w, f + 7, 7); g.fill(); g.fillStyle = T.i === s.fest || o >= 0 ? '#fff' : INK; g.fillText(T.name, x, y + f + 1);
       const k = T.shops.length, b = 8, sx = x - k * (b + 1.5) / 2; T.shops.forEach((i, j) => { g.fillStyle = INK; g.fillRect(sx + j * (b + 1.5) - 1, y + f + 9, b + 2, b); g.fillStyle = s.own[i] >= 0 ? SEAT_COLORS[s.own[i]] : '#e9e2ee'; g.fillRect(sx + j * (b + 1.5), y + f + 10, b, b - 2); });
     }
-    this.drawArrow(g, t); this.drawPins(g, t); for (const [q, x, y, w, h, f, c] of tags) { g.font = `900 ${f}px ${FONT}`; g.fillStyle = INK; g.beginPath(); g.roundRect(x - w / 2, y - f, w, h, h / 2); g.fill(); g.fillStyle = c; g.fillText(q, x, y); }
+    this.drawMarks(g, z, n => this.toScreen(n.x, n.y, LH)); this.drawArrow(g, t); this.drawPins(g, t); for (const [q, x, y, w, h, f, c] of tags) { g.font = `900 ${f}px ${FONT}`; g.fillStyle = INK; g.beginPath(); g.roundRect(x - w / 2, y - f, w, h, h / 2); g.fill(); g.fillStyle = c; g.fillText(q, x, y); }
     if (!lod) this.weather(g, dt, t);
   }
 }
