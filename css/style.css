@@ -144,3 +144,6 @@ canvas{position:fixed;inset:0;width:100%;height:100%;touch-action:none}#fx{point
 /* 景気がつづく間、地図の明るさを少し変える */
 body[data-scene=game]::after{content:"";position:fixed;inset:0;z-index:3;pointer-events:none;opacity:0;transition:opacity .8s}body[data-scene=game][data-eco]:not([data-eco=""])::after{opacity:1}
 body[data-eco=up]::after{background:radial-gradient(circle at 50% 40%,rgba(255,220,90,.26),rgba(255,170,60,.1))}body[data-eco=down]::after{background:rgba(28,30,74,.36)}body[data-eco=sale]::after{background:rgba(120,230,150,.13)}body[data-eco=dear]::after{background:rgba(190,50,40,.17)}body[data-eco=fest]::after{background:linear-gradient(rgba(60,30,110,.34),rgba(255,140,60,.2))}body[data-eco=fast]::after{background:rgba(110,210,255,.16)}body[data-eco=jam]::after{background:rgba(70,86,110,.34)}body[data-eco=calm]::after{background:rgba(255,190,205,.17)}
+/* 代打中のボタン。演出や札より上、開いた紙より下 */
+#autoOff{position:fixed;z-index:46;left:calc(var(--sal) + 10px);bottom:calc(var(--sab) + 12px);display:flex;flex-direction:column;gap:9px}#autoOff[hidden]{display:none}#autoOff .btn{min-height:56px;padding:6px 14px;white-space:nowrap;font-size:17px}
+@media(orientation:landscape) and (max-height:560px){#autoOff{flex-direction:row;bottom:calc(var(--sab) + 9px)}#autoOff .btn{min-height:48px;padding:4px 12px;font-size:15px}}
