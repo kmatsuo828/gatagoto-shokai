@@ -38,8 +38,9 @@ export function sheet(html, { cls = '', close = true, on = {} } = {}) {
     $('#layer').append(w); on.init?.(w, done);
   });
 }
-export const closeSheets = () => document.querySelectorAll('.mask').forEach(w => w.done?.(null));
-export const ask2 = (t, yes = 'はい', no = 'やめる') => sheet(`<h2>${t}</h2><div class="row"><button class="btn" data-r="">${no}</button><button class="btn red" data-r="y">${yes}</button></div>`, { cls: 'mid', close: false });
+// 番が変わった時は、開いているメニューや設定（stay）を残す
+export const closeSheets = turn => document.querySelectorAll(turn ? '.mask:not(.stay)' : '.mask').forEach(w => w.done?.(null));
+export const ask2 = (t, yes = 'はい', no = 'やめる') => sheet(`<h2>${t}</h2><div class="row"><button class="btn" data-r="">${no}</button><button class="btn red" data-r="y">${yes}</button></div>`, { cls: 'mid stay', close: false });
 
 // ---- 自動で消える札（タップで早送り） ----
 export const pop = (...a) => showPop(...a);
@@ -100,7 +101,13 @@ export class Stage {
     $('#festbar').innerHTML = s.fest >= 0 ? `<span>${FEST}</span><div><small>お祭りの町</small><b>${TOWNS[s.fest].name}</b></div><em>あと<b>${d[cur.pos]}</b></em>` : '';
     const ec = ecoOf(s); document.body.dataset.eco = ec && opt.fx ? s.eco.k : ''; const eb = $('#eco'); eb.hidden = !ec; if (ec) { eb.className = ec.tone; eb.innerHTML = `<b>${ec.name}</b><span>あと${s.eco.left}か月</span><small>${ec.effect}</small>`; }
     $('#rank').innerHTML = s.players.map(p => `<button data-p="${p.i}" class="chip ${p.i === s.pi ? 'on' : ''}" style="--c:${SEAT_COLORS[p.i]}" aria-label="${esc(p.name)}社長の会社を見る"><span>${face(p.ch, p.i, p.stop ? 'sad' : 'n')}</span><div><small>${rk.indexOf(p.i) + 1}位 ${esc(p.name)}</small><b><i>現金</i>${yenS(p.cash)}</b></div>${s.ty.on === p.i ? `<i class="ty">${typhoon(s.ty.lv)}</i>` : ''}${p.guard ? '<i class="gd">守</i>' : ''}${p.auto ? '<i class="gd au">代打</i>' : ''}</button>`).join('');
-    $('#btnTic span').textContent = cur.tickets.length;
+    $('#btnTic span').textContent = cur.tickets.length; this.autoBtn(s);
+  }
+  // 代打中は、演出の間でも1回押せば自分の操作に戻せるボタンを出しておく
+  autoBtn(s) {
+    const box = $('#autoOff'), me = s && !s.over ? s.players.filter(p => p.auto && this.local?.(p.i)) : [], k = me.map(p => p.i).join();
+    box.hidden = !k; if (box.dataset.k === k) return; box.dataset.k = k;
+    box.innerHTML = me.map(p => `<button class="btn red" data-p="${p.i}"><small>${esc(p.name)}社長はCPが代打中</small>自分で操作する</button>`).join('');
   }
   // 演出 → 札。演出はタップで飛ばせる。ゲームが終わっていたら何も出さない
   async show(kind, d, lead, on, card) {
@@ -134,7 +141,7 @@ export class Stage {
         if (e.yearTop || e.first || s.month % 3 === 0) await pop(`<div class="season s${m}"><small>${s.year}年目</small><h1>${SEASONS[m]}が来た</h1></div>`, { time: 1100 }); break;
       }
       case 'turn': {
-        this.hud(s); closeSheets(); if (bgmName() !== 'wind') this.song(s); M.lookNode(pl.pos); se('turn'); const h = this.mine(e.p);
+        this.hud(s); closeSheets(true); if (bgmName() !== 'wind') this.song(s); M.lookNode(pl.pos); se('turn'); const h = this.mine(e.p);
         await pop(`<div class="turn" style="--c:${SEAT_COLORS[e.p]}">${face(pl.ch, e.p, s.ty.on === e.p ? 'sad' : 'n')}<div><small>${pl.kind === 'cpu' ? 'CP' : ''} ${CHARS[pl.ch].title}</small><b>${esc(pl.name)}の番</b></div></div>`, { time: h ? 1000 : 620 }); break;
       }
       case 'ticket': this.hud(s); se('ticket'); await this.show('ticket', { id: e.id, ch: pl.ch, seat: e.p, foe: TICKETS[e.id].arg === 'foe' && s.players[e.arg] ? { ch: s.players[e.arg].ch, seat: e.arg } : null }, 900, on, () => pop(`<div class="use"><small>${esc(pl.name)}社長が使った！</small>${TIC(e.id)}<p>${TICKETS[e.id].desc}</p>${TICKETS[e.id].arg === 'foe' ? `<p>→ <b>${esc(s.players[e.arg]?.name)}社長</b>へ</p>` : ''}</div>`, { time: 1300, cls: 'low' })); break;
