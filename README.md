@@ -29,3 +29,7 @@ node android/build.mjs      # APKを作る（JDK 17 と Android build-tools が�
 
 キャラクター・立体モデル・地図・音楽・文章は、このゲームのためのオリジナルです。登場するお店やできごとは架空のものです。
 使用部品: [three.js](https://threejs.org/)、[PeerJS](https://peerjs.com/)（いずれもMITライセンス、`web/vendor/` に同梱）
+
+## 演出（1.4.0）
+
+`web/js/scene.js` が、突発イベント・町だけのできごと・景気・きっぷ・入国審査の絵を canvas に描く。画像や音声のファイルは使わない。検査は `node test/scenes.mjs`（全部を並べて `shots/scenes/` に撮る）。国ならではのできごとと入国審査の中身は `web/js/events.js` の `LAND_EVENTS` と `GATE`。

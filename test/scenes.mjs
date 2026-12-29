@@ -1,0 +1,15 @@
+// できごと・きっぷ・景気・国の演出を並べて撮る。描く速さも測る: node test/scenes.mjs
+import {serve,browser,sleep} from './cdp.mjs';import fs from 'node:fs';
+const s=await serve(),b=await browser();fs.mkdirSync('shots/scenes',{recursive:true});const p=await b.page(s.url+'/test/art.html',{w:1500,h:1000,mobile:false});await sleep(800);
+await p.ev(`(async()=>{const S=await import('/web/js/scene.js'),D=await import('/web/js/data.js'),E=await import('/web/js/events.js');window.S=S;const L=[];
+for(const k of ['金','損','札','札','収','全収','築','守','走','休','旗','遅','温','皆','客','賭','当','外','飛','祭'])L.push(['fx',{fx:k},k]);
+for(const k in E.ECO)L.push(['eco',{k},E.ECO[k].name]);for(const id in D.TICKETS)L.push(['ticket',{id},D.TICKETS[id].name]);
+for(const T of D.TOWNS)L.push(['town',{town:T.i,fx:E.parseFx(E.TOWN_EVENTS[T.i][0].fx).k},T.name]);
+for(const land of D.OVERSEAS){for(const fx of ['金','没','当'])L.push(['land',{land,fx},land+fx]);for(const ok of [true,false])L.push(['gate',{land,ok},'審査'+ok])}
+window.L=L.map(([k,d,n])=>[k,{ch:0,seat:0,foe:{ch:5,seat:1},...d},n]);const c=document.createElement('canvas');c.width=195;c.height=422;for(const [k,d] of window.L)S.still(c.getContext('2d'),195,422,k,d,1);await new Promise(r=>setTimeout(r,1200));return 0})()`);
+const n=await p.ev('L.length'),per=30;
+for(let f=0;f<n;f+=per){await p.ev(`(()=>{document.body.innerHTML='';document.body.style.cssText='margin:0;background:#888;display:grid;grid-template-columns:repeat(10,1fr);gap:4px;font:11px sans-serif';for(const [k,d,n] of L.slice(${f},${f+per})){const x=document.createElement('div');x.textContent=n;const c=document.createElement('canvas');c.width=292;c.height=632;c.style.cssText='width:146px!important;height:316px!important;display:block';x.append(c);document.body.append(x);const g=c.getContext('2d');g.scale(2,2);g.fillStyle='#8cc46a';g.fillRect(0,0,146,316);S.still(g,146,316,k,d,1.35)}return 0})()`);await p.shot(`shots/scenes/${String(f/per).padStart(2,'0')}.png`)}
+await p.ev(`(()=>{const c=document.createElement('canvas');c.width=390;c.height=844;const g=c.getContext('2d');for(const [k,d,n] of L)for(let t=0;t<6;t+=.07)try{S.still(g,390,844,k,d,t)}catch(e){console.error(n+' '+t+' '+e);break}return 0})()`);
+const slow=await p.ev(`(()=>{const c=document.createElement('canvas');c.width=682;c.height=1477;const g=c.getContext('2d',{willReadFrequently:true});g.scale(1.75,1.75);const r=[];for(const [k,d,n] of L){const t=performance.now();for(let i=0;i<10;i++)S.still(g,390,844,k,d,.2+i*.15);r.push([Math.round((performance.now()-t))/10,n])}return r.sort((a,b)=>b[0]-a[0]).slice(0,8)})()`);
+const have=await p.ev(`(async()=>{const D=await import('/web/js/data.js'),E=await import('/web/js/events.js');return {きっぷ:Object.keys(D.TICKETS).filter(k=>!S.hasTicket(k)),景気:Object.keys(E.ECO).filter(k=>!S.hasEco(k)),効果:[...new Set(E.SURPRISE.map(e=>E.parseFx(e.fx).k))].filter(k=>!S.hasFx(k)),専用の町:S.ownTowns.length}})()`);
+console.log(n,'種','足りない演出',JSON.stringify(have),'重い順(ms/コマ・画像処理なし)',JSON.stringify(slow),'エラー',p.errs.slice(0,5));await b.close();s.close();process.exit(p.errs.length?1:0)

@@ -1,10 +1,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { CHARS, TOWNS, SHOPS, KINDS, TICKETS, GAIN_TEXT, LOSS_TEXT, NEWS } from '../web/js/data.js';
+import { CHARS, TOWNS, OVERSEAS, SHOPS, KINDS, TICKETS, GAIN_TEXT, LOSS_TEXT, NEWS } from '../web/js/data.js';
 import { Game, newState, SAVE_VERSION, comboOf, shopIncome, incomeOf, shopPrice, upPrice, townOwner } from '../web/js/engine.js';
 import { moveAdvice, goals, skillOf, buyPreview } from '../web/js/advice.js';
 import { NODES } from '../web/js/geo.js';
-import { TOWN_EVENTS, SURPRISE, MORE_NEWS, ECO, evLevel } from '../web/js/events.js';
+import { LAND_EVENTS, GATE, TOWN_EVENTS, SURPRISE, MORE_NEWS, ECO, evLevel } from '../web/js/events.js';
 
 function fixture(ch = 0, cfg = {}, ask = () => ({})) {
   const s = newState({ years: 3, seed: 17, skill: true, combo: true, ...cfg,
@@ -223,7 +223,8 @@ test('延長の答えがおかしい時は終わる', async () => {
 test('町だけのできごとは全部の町に2件以上。文の重なりなし。きっぷは37種', () => {
   assert.equal(TOWN_EVENTS.length, TOWNS.length);
   TOWN_EVENTS.forEach((e, i) => assert.ok(e.length >= 2, TOWNS[i].name));
-  const all = [...TOWN_EVENTS.flat(), ...SURPRISE].map(e => e.text);
+  for (const k of OVERSEAS) assert.ok(LAND_EVENTS[k].length >= 8 && GATE[k]);
+  const all = [...TOWN_EVENTS.flat(), ...SURPRISE, ...Object.values(LAND_EVENTS).flat()].map(e => e.text);
   assert.equal(new Set(all).size, all.length); assert.ok(all.every(t => t.length <= 48));
   assert.ok(MORE_NEWS.length >= 26 && Object.keys(ECO).length >= 8);
   assert.equal(Object.keys(TICKETS).length, 37);
@@ -252,6 +253,20 @@ test('全部の町のできごとを、店なし・店ありで実行しても�
     await g.effect(p, e, t);
     assert.ok(Number.isInteger(p.cash) && p.cash >= 0, e.text); assert.doesNotMatch(JSON.stringify(events), /undefined|NaN/);
     if (!/^[賭飛]/.test(e.fx)) assert.ok(events.some(x => x.t === 'local' && x.town === t), e.text);
+  }
+});
+
+test('国ならではのできごとと入国審査。同じ国の中では1回だけ、日本にもどると入り直し', async () => {
+  for (const land of OVERSEAS) for (const e of LAND_EVENTS[land]) for (const n of [0, 1]) {
+    const { g, p, events } = fixture(0, { world: true }, (_, r) => r.k === 'choose' ? { n } : {}), t = TOWNS.find(x => x.region === land).i;
+    p.pos = t; p.cash = 1e6; p.tickets = ['dice2']; await g.effect(p, e, t, land); assert.doesNotMatch(JSON.stringify(events), /undefined|NaN/); if (n === 0 || e.fx[0] !== '賭') assert.ok(events.some(x => x.t === 'local' && x.land === land), e.text);
+  }
+  for (const cash of [1e6, 100, 0]) for (const [n, r] of [[0, .5], [1, 0], [1, .99]]) for (const land of OVERSEAS) {
+    const { s, g, p, events } = fixture(0, { world: true, events: 3 }, (_, q) => q.k === 'choose' ? { n } : {}), T = TOWNS.filter(x => x.region === land); g.rand = () => r; s.fest = 0;
+    p.cash = cash; p.tickets = ['dice2']; const gates = () => events.filter(x => x.gate).length;
+    p.pos = T[0].i; await g.land(p, false, true); assert.equal(gates(), 1); assert.equal(p.stop, n && r ? 1 : 0); assert.ok(p.cash >= 0 && Number.isInteger(p.cash));
+    if (n && r) assert.equal(p.tickets.length, land === 'nkorea' ? 0 : 1);
+    p.pos = T[1].i; await g.land(p, false, true); assert.equal(gates(), 1); p.pos = 3; await g.land(p, false, true); p.pos = T[0].i; await g.land(p, false, true); assert.equal(gates(), 2); assert.doesNotMatch(JSON.stringify(events), /undefined|NaN/);
   }
 });
 

@@ -2,7 +2,7 @@
 import { CHARS, KINDS, TOWNS, SHOPS, REGIONS, OVERSEAS, PREFS, TICKETS, MAX_TICKETS, GAIN_TEXT, LOSS_TEXT, NEWS } from './data.js';
 import { NODES, distFrom, reach, nextOf } from './geo.js';
 import { cpuAnswer } from './ai.js';
-import { evLevel, EV_RATE, ECO, ecoOf, MORE_NEWS, SURPRISE, TOWN_EVENTS, parseFx, BET_WIN, BET_LOSE } from './events.js';
+import { evLevel, EV_RATE, ECO, ecoOf, MORE_NEWS, SURPRISE, TOWN_EVENTS, LAND_EVENTS, GATE, parseFx, BET_WIN, BET_LOSE } from './events.js';
 
 export const SAVE_VERSION = 1, MAX_YEARS = 999;
 const ticketCash = id => Math.round(TICKETS[id].price / 2);
@@ -409,12 +409,14 @@ export class Game {
 
   async land(p, bargain, quiet = false) { // quiet=できごとで飛んできた時。町のできごとを続けて起こさない
     const s = this.s, n = NODES[p.pos], se = seasonOf(s.month), mul = yearScale(s), eco = ecoOf(s);
+    if (!n.abroad) p.land = ''; // 日本にいる間は空。海外の町に入ると、その国を覚える
     if (n.type === 'town') {
+      const fest = n.town === s.fest, land = n.abroad ? TOWNS[n.town].region : '', entry = land && p.land !== land; p.land = land;
+      const gate = entry && !fest && this.luck('gate'); if (gate) await this.gate(p, n.town);
       await this.stamp(p, n.town);
-      const fest = n.town === s.fest;
       if (fest) await this.arrive(p);
       await this.shopping(p, n.town, bargain);
-      if (!fest && !quiet && this.luck('town')) await this.townEvent(p, n.town);
+      if (!fest && !quiet && !gate && this.luck('town')) await this.townEvent(p, n.town);
     } else if (n.type === 'gain') {
       let v = this.int(6, 22) * 100 * [1, 1.1, 1.5, 0.8][se] * mul * (eco?.gain ?? 1); if (p.tairyo) { v *= 3; p.tairyo = 0; }
       await this.money(p, v, this.pick(GAIN_TEXT[se]), 'gain');
@@ -483,19 +485,32 @@ export class Game {
     if (town < 0 && k === '築') return shopsOf(s, p.i).some(i => s.lv[i] < 2);
     if (town < 0 && k === '全収') return shopsOf(s, p.i).length > 0;
     if (k === '遅') return !p.slow;
+    if (k === '没') return p.tickets.length > 0;
     return true;
   }
   async surprise(p) {
     const c = SURPRISE.filter(e => this.fxOk(p, e, -1));
     await this.effect(p, this.freshPick('sudLog', c, e => SURPRISE.indexOf(e), 12), -1);
   }
+  // 入国審査。申告すれば手数料だけで確実に通れる。足早に通ると、うまくいけば売り上げ、だめなら1回お休み
+  async gate(p, town) {
+    const s = this.s, land = TOWNS[town].region, G = GATE[land], name = REGIONS[land].name, fee = Math.min(this.amt(G.fee), Math.floor(p.cash / 2)), o = { v: 0, tone: 'good' };
+    const a = await this.ask(p, { k: 'choose', town, head: name + 'の入国審査', text: G.text, opts: ['ていねいに申告', '足早に通る'], note: `申告すれば必ず通れる（手数料${yen(Math.max(0, fee))}）。足早に通ると、通れるのは10回に${G.ok / 10}回くらい。だめなら次の番はお休み`, tip: G.ok >= 60 ? 1 : 0 });
+    if (a?.n === 0) { o.v = -Math.max(0, fee); o.text = '書類をきちんと書いて、ハンコをもらった。いってらっしゃい！'; }
+    else if (this.rand() * 100 < G.ok) { o.v = this.amt(G.gift); o.text = G.win; }
+    else { p.stop = 1; o.tone = 'bad'; o.text = G.lose; o.note = '次の番はお休み'; if (G.take && p.tickets.length) o.note += `。「${TICKETS[p.tickets.splice(this.int(0, p.tickets.length - 1), 1)[0]].name}」もあずけた`; }
+    p.cash += o.v; if (o.v > 0) p.earned += o.v;
+    await this.emit('local', { p: p.i, town, land, gate: o.tone === 'good' ? 1 : 2, ...o });
+  }
   async townEvent(p, t) {
+    const own = LAND_EVENTS[TOWNS[t].region];
+    if (own && this.rand() < 0.6) { const c = own.filter(e => this.fxOk(p, e, t)); return this.effect(p, this.freshPick('landLog', c, e => e.text.slice(0, 12), 12), t, TOWNS[t].region); }
     const all = TOWN_EVENTS[t], log = this.s.townLog ||= {}, c = all.filter(e => this.fxOk(p, e, t)), d = c.filter(e => all.indexOf(e) !== log[t]);
     if (!c.length) return;
     const e = this.pick(d.length ? d : c); log[t] = all.indexOf(e); await this.effect(p, e, t);
   }
-  async effect(p, e, town) {
-    const s = this.s, { k, n, to } = parseFx(e.fx), o = { v: 0, tone: 'good' }, here = town >= 0 ? TOWNS[town].shops : null; let after = null, text = e.text;
+  async effect(p, e, town, land = '') {
+    const s = this.s, { k, n, to } = parseFx(e.fx), o = { v: 0, tone: 'good' }, here = town >= 0 ? TOWNS[town].shops : null; let after = null, text = e.text, fx = k;
     const small = shopsOf(s, p.i).filter(i => s.lv[i] < 2 && (!here || here.includes(i)));
     if (k === '金') o.v = this.amt(n);
     else if (k === '損') {
@@ -520,10 +535,11 @@ export class Game {
     } else if (k === '皆') { o.v = this.amt(n); o.note = '全員がもらえる'; for (const q of s.players) if (q !== p) { q.cash += o.v; q.earned += o.v; } }
     else if (k === '客') { for (const q of s.players) if (q !== p) { const v = Math.max(0, Math.min(this.amt(n), Math.floor(q.cash / 4))); q.cash -= v; o.v += v; } o.note = 'ほかの社長たちから'; }
     else if (k === '賭') {
-      const cost = this.amt(n), a = await this.ask(p, { k: 'choose', town, text, opts: [`${yen(cost)}を出す`, 'やめておく'], note: '当たれば2.5倍になって返ってくる', tip: p.cash >= cost * 4 ? 0 : 1 });
+      const cost = this.amt(n), a = await this.ask(p, { k: 'choose', town, text, ...(land ? { head: REGIONS[land].name + 'ならではのできごと' } : {}), opts: [`${yen(cost)}を出す`, 'やめておく'], note: '当たれば2.5倍になって返ってくる', tip: p.cash >= cost * 4 ? 0 : 1 });
       if (a?.n !== 0) return;
-      const win = this.rand() < 0.5; o.v = win ? Math.round(cost * 1.5) : -cost; o.tone = win ? 'good' : 'bad'; text = this.pick(win ? BET_WIN : BET_LOSE);
-    } else if (k === '飛') {
+      const win = this.rand() < 0.5; o.v = win ? Math.round(cost * 1.5) : -cost; o.tone = win ? 'good' : 'bad'; fx = win ? '当' : '外'; text = this.pick(win ? BET_WIN : BET_LOSE);
+    } else if (k === '没') { o.tone = 'bad'; o.note = `「${TICKETS[p.tickets.splice(this.int(0, p.tickets.length - 1), 1)[0]].name}」を1枚なくした`; }
+    else if (k === '飛') {
       const t = TOWNS.find(x => x.name === to), d = distFrom(s.fest, s.cfg.world);
       const a = await this.ask(p, { k: 'choose', town, text, opts: [`${t.name}へ行く`, 'ここに残る'], note: `${t.name}に着いたら、お店も買える`, tip: d[t.i] < d[p.pos] + 2 ? 0 : 1 });
       if (a?.n !== 0) return;
@@ -533,7 +549,7 @@ export class Game {
       if (d[p.pos] > 5) after = async () => { await this.warp(p, c); await this.land(p, false, true); }; else o.v = this.amt(20);
     }
     if (o.v) { p.cash += o.v; if (o.v > 0) p.earned += o.v; }
-    await this.emit(town >= 0 ? 'local' : 'sudden', { p: p.i, text, ...(town >= 0 ? { town } : {}), ...o });
+    await this.emit(town >= 0 ? 'local' : 'sudden', { p: p.i, text, fx, ...(town >= 0 ? { town } : {}), ...(land ? { land } : {}), ...o });
     if (after) await after();
   }
   // しばらく続く景気。毎月のはじめに残りを数える
