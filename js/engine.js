@@ -1,6 +1,6 @@
 // がたごと商会 — ゲームのルール（画面には一切さわらない。Nodeでもそのまま動く）
 import { CHARS, KINDS, TOWNS, SHOPS, REGIONS, OVERSEAS, PREFS, TICKETS, MAX_TICKETS, GAIN_TEXT, LOSS_TEXT, NEWS } from './data.js';
-import { NODES, distFrom, reach, nextOf } from './geo.js';
+import { NODES, distFrom, reach, okPath, nextOf } from './geo.js';
 import { cpuAnswer } from './ai.js';
 import { evLevel, EV_RATE, ECO, ecoOf, MORE_NEWS, SURPRISE, TOWN_EVENTS, LAND_EVENTS, GATE, parseFx, BET_WIN, BET_LOSE } from './events.js';
 
@@ -215,9 +215,8 @@ export class Game {
       await this.emit('dice', { p: p.i, vals, n, halved, fixed, ...(notes.length ? { note: notes.join('　') } : {}) });
       if (knack) await this.emit('skill', { p: p.i, text: knack });
       const opts = reach(p.pos, n, festStop(s), s.cfg.world), keys = [...opts.keys()];
-      let to = keys.length === 1 ? keys[0] : (await this.ask(p, { k: 'move', n, opts: keys, bargain }))?.to;
-      if (!opts.has(to)) to = keys[0];
-      await this.travel(p, opts.get(to));
+      const a = keys.length === 1 && this.isCpu(p) ? null : await this.ask(p, { k: 'move', n, opts: keys, bargain });
+      await this.travel(p, okPath(a?.path, p.pos, n, festStop(s), s.cfg.world) ? a.path : opts.get(opts.has(a?.to) ? a.to : keys[0]));
     }
     await this.land(p, bargain);
     if (s.ty.on === p.i) await this.mischief(p);

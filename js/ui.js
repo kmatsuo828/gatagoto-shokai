@@ -1,8 +1,8 @@
 // 画面の部品と、できごとの見せ方
 import { TOWNS, SHOPS, REGIONS, OVERSEAS, CHARS, KINDS, TICKETS, SEAT_COLORS, SPACE, SEASONS, PREFS } from './data.js';
-import { NODES, distFrom } from './geo.js';
+import { NODES, distFrom, stepsFrom } from './geo.js';
 import { face, typhoon, mark, nodeIcon, FEST, COIN } from './art.js';
-import { yen, assetsOf, incomeOf, shopIncome, shopValue, shopsOf, ranking, comboOf, shopPrice, upPrice, townOwner, seasonOf, monthName, prefsOf, LV_NAME, inPlay, MAX_YEARS } from './engine.js';
+import { festStop, yen, assetsOf, incomeOf, shopIncome, shopValue, shopsOf, ranking, comboOf, shopPrice, upPrice, townOwner, seasonOf, monthName, prefsOf, LV_NAME, inPlay, MAX_YEARS } from './engine.js';
 import { moveAdvice, buyPreview, goals, skillOf } from './advice.js';
 import { se, bgm, bgmName, cue } from './audio.js';
 import { base, cueOf } from './mood.js';
@@ -13,7 +13,7 @@ import { scene } from './scene.js';
 export const $ = (s, r = document) => r.querySelector(s);
 export const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 export const sleep = ms => new Promise(r => setTimeout(r, ms));
-export const opt = { speed: 1, fx: true, hold: false, handoff: true, guide: true, seen: new Set(), onSeen() { } };
+export const opt = { speed: 1, fx: true, hold: false, handoff: true, guide: true, step: false, onStep() { }, seen: new Set(), onSeen() { } };
 const ms = n => n / opt.speed;
 
 const TIC = id => { const t = TICKETS[id]; return `<div class="tic ${t.kind}"><i>${t.icon}</i><b>${t.name}</b></div>`; };
@@ -105,9 +105,9 @@ export class Stage {
   }
   // 代打中は、演出の間でも1回押せば自分の操作に戻せるボタンを出しておく
   autoBtn(s) {
-    const box = $('#autoOff'), me = s && !s.over ? s.players.filter(p => p.auto && this.local?.(p.i)) : [], k = me.map(p => p.i).join();
+    const box = $('#autoOff'), me = s && !s.over ? s.players.filter(p => p.auto && this.local?.(p.i)) : [], none = s && !s.over && this.local && !s.players.some(p => this.local(p.i)), k = none ? 'pick' : me.map(p => p.i).join();
     box.hidden = !k; if (box.dataset.k === k) return; box.dataset.k = k;
-    box.innerHTML = me.map(p => `<button class="btn red" data-p="${p.i}"><small>${esc(p.name)}社長はCPが代打中</small>自分で操作する</button>`).join('');
+    box.innerHTML = none ? '<button class="btn red" data-p="pick"><small>CPだけで進んでいます</small>自分で操作する</button>' : me.map(p => `<button class="btn red" data-p="${p.i}"><small>${esc(p.name)}社長はCPが代打中</small>自分で操作する</button>`).join('');
   }
   // 演出 → 札。演出はタップで飛ばせる。ゲームが終わっていたら何も出さない
   async show(kind, d, lead, on, card) {
@@ -146,7 +146,7 @@ export class Stage {
       }
       case 'ticket': this.hud(s); se('ticket'); await this.show('ticket', { id: e.id, ch: pl.ch, seat: e.p, foe: TICKETS[e.id].arg === 'foe' && s.players[e.arg] ? { ch: s.players[e.arg].ch, seat: e.arg } : null }, 900, on, () => pop(`<div class="use"><small>${esc(pl.name)}社長が使った！</small>${TIC(e.id)}<p>${TICKETS[e.id].desc}</p>${TICKETS[e.id].arg === 'foe' ? `<p>→ <b>${esc(s.players[e.arg]?.name)}社長</b>へ</p>` : ''}</div>`, { time: 1300, cls: 'low' })); break;
       case 'dice': await dice(e); break;
-      case 'move': $('#btnBack').hidden = true; M.free = false; M.goal.z = M.base; await M.moveAlong(e.p, e.path, ms(250), sea => se(sea ? 'wave' : 'step'), s.ty.on === e.p); break;
+      case 'move': if (this.walkedBy(e, s)) break; $('#btnBack').hidden = true; M.free = false; M.goal.z = M.base; await M.moveAlong(e.p, e.path, ms(250), sea => se(sea ? 'wave' : 'step'), s.ty.on === e.p); break;
       case 'warp': se('warp'); if (e.swap != null) { M.jump(e.swap, s.players[e.swap].pos, ms(900)); } await M.jump(e.p, e.to, ms(900)); M.syncTy(s); await sleep(ms(200)); break;
       case 'money': this.hud(s); se(e.v < 0 ? 'lose' : e.v > 5000 ? 'bigcoin' : 'coin'); await card(s, { ...e, icon: '', tone: e.v < 0 ? 'bad' : 'good' }); break;
       case 'msg': this.hud(s); se(e.tone === 'bad' ? 'lose' : 'ticket'); await card(s, e); break;
@@ -204,7 +204,7 @@ export class Stage {
     const go = async () => {
       const p = s.players[pi];
       if (opt.handoff && this.last !== pi && s.players.filter(q => this.mine(q.i)).length > 1) await sheet(`<div class="hand" style="--c:${SEAT_COLORS[pi]}">${face(p.ch, pi, 'happy')}<h2>${esc(p.name)}社長の番です</h2><p class="mt">端末をわたしてから押してください</p></div><button class="btn red wide ok" data-r="1">はじめる</button>`, { cls: 'mid', close: false });
-      this.last = pi; if (GUIDE[req.k]) await this.guide(req.k, p, s);
+      this.last = pi; if (req.k === 'move' && req.opts.length === 1 && !opt.step) return { to: req.opts[0] }; if (GUIDE[req.k]) await this.guide(req.k, p, s);
       if (dead) return 'AUTO'; // 手引きの間に打ち切られたら、古い入力を出さない
       return this['ask_' + req.k](p, req, s);
     };
@@ -214,7 +214,7 @@ export class Stage {
       $('#btnDice').onclick = $('#btnTic').onclick = null;
       $('#btnDice').classList.remove('pulse');
     }
-    this.bar(false); this.map.hi = null; this.map.sel = -1; this.pickCb = null; $('#go').hidden = $('#tips').hidden = true; return a;
+    this.bar(false); this.map.hi = null; this.map.sel = -1; this.pickCb = this.steps = null; $('#go').className = ''; $('#mv').hidden = $('#go').hidden = $('#tips').hidden = true; return a;
   }
   // はじめての人への手引き（それぞれ1回だけ）
   async guide(k, p, s) {
@@ -244,8 +244,41 @@ export class Stage {
       return arg === undefined ? { t } : { t, arg };
     }
   }
-  ask_move(p, req, s) {
-    return new Promise(res => {
+  ask_move(p, req, s) { return new Promise(res => { this.last_walk = null; opt.step && req.n > 0 ? this.stepMove(p, req, s, res) : this.pickMove(p, req, s, res); }); }
+  // 進み方の切り替え。えらんだ方を、つぎの番からも使う
+  moveMode(p, req, s, res) {
+    const m = $('#mv'); m.hidden = !(req.n > 0); m.innerHTML = [['一気に進む', false], ['1マスずつ', true]].map(([t, v]) => `<button data-v="${v ? 1 : ''}" class="${!!opt.step === v ? 'on' : ''}">${t}</button>`).join('');
+    m.querySelectorAll('button').forEach(b => { b.onclick = () => { const v = !!b.dataset.v; if (v === !!opt.step || this.steps?.busy) return; se('tap'); opt.step = v; opt.onStep(); this.steps = null; this.map.hi = null; this.map.sel = -1; $('#tips').hidden = true; if (v) this.stepMove(p, req, s, res); else { this.standAt(p.i, p.pos, s); this.pickMove(p, req, s, res); } }; });
+  }
+  standAt(i, at, s) { const T = this.map.tok[i], n = NODES[at]; Object.assign(T, { x: n.x, y: n.y, hop: 0, sea: this.map.isSea(at) }); this.map.syncTy(s); }
+  // 1マスずつ、自分で進む。決めるまでは「1つもどる」でやり直せる
+  stepMove(p, req, s, res) {
+    const me = this.steps = { busy: false }, M = this.map, W = s.cfg.world, fs = festStop(s), d = distFrom(s.fest, W), path = [p.pos], live = () => this.steps === me;
+    const name = i => NODES[i].town >= 0 ? TOWNS[NODES[i].town].name : SPACE[NODES[i].type].name;
+    const toward = (from, i) => { const q = [from, i]; for (let k = 0; k < 14 && NODES[q.at(-1)].town < 0; k++) { const o = stepsFrom(q, -1, W); if (o.length !== 1) break; q.push(o[0]); } const e = q.at(-1); return name(NODES[e].town < 0 ? i : e); };
+    const go = async (to, back) => {
+      if (me.busy || !live()) return; me.busy = true; const at = path.at(-1); M.hi = null; M.free = false; $('#btnBack').hidden = true; M.goal.z = M.base; $('#go').classList.add('busy');
+      if (back) path.pop(); else path.push(to);
+      await M.moveAlong(p.i, [at, to], ms(230), sea => se(sea ? 'wave' : 'step'), s.ty.on === p.i); if (!live()) return; me.busy = false; $('#go').classList.remove('busy'); draw();
+    };
+    const back = () => { if (path.length > 1) go(path.at(-2), true); };
+    const done = () => { if (me.busy || !live()) return; se('tap'); this.last_walk = { p: p.i, path: [...path], k: 0 }; res({ to: path.at(-1), path: [...path] }); };
+    const draw = () => {
+      const at = path.at(-1), left = at === fs && path.length > 1 ? 0 : req.n - path.length + 1, nx = left ? stepsFrom(path, fs, W) : [], G = $('#go'), n = NODES[at];
+      M.hi = new Map((left ? nx : [at]).map(i => [i, d[i]])); M.sel = left ? -1 : at; this.bar(false, left ? '進む方のマスか、下のボタンを押す' : 'ここでよければ「ここに止まる」');
+      G.hidden = false; G.className = 'stp'; G.innerHTML = `<div class="st"><em>のこり<b>${left}</b>マス</em><small><b>${name(at)}</b>${at === s.fest ? 'お祭りの町！' : `お祭りまで${d[at]}`}</small><button class="bk" ${path.length > 1 ? '' : 'disabled'}>1つもどる</button></div><div class="dirs">${left ? nx.map(i => `<button class="btn" data-i="${i}"><svg viewBox="0 0 24 24" aria-hidden="true" style="transform:rotate(${Math.round(Math.atan2(NODES[i].y - n.y, NODES[i].x - n.x) * 180 / Math.PI)}deg)"><path d="M3 9h9V4l9 8-9 8v-5H3z"/></svg><span>${toward(at, i)}<small>${i === s.fest ? 'お祭りの町！' : `あと${d[i]}`}</small></span></button>`).join('') : '<button class="btn red stop">ここに止まる</button>'}</div>`;
+      $('.bk', G).onclick = back; const st = $('.stop', G); if (st) st.onclick = done; G.querySelectorAll('[data-i]').forEach(b => { b.onclick = () => go(+b.dataset.i); });
+    };
+    this.pickCb = i => { if (me.busy) return true; if (path.length > 1 && i === path.at(-2) && !M.hi?.has(i)) { back(); return true; } if (!M.hi?.has(i)) return false; if (i === path.at(-1)) done(); else go(i); return true; };
+    this.moveMode(p, req, s, res); M.lookNode(p.pos); draw();
+  }
+  // もう自分で進めた道は、くり返して見せない
+  walkedBy(e, s) {
+    const w = this.last_walk; if (!w || w.p !== e.p || !e.path.every((n, j) => w.path[w.k + j] === n)) { this.last_walk = null; return false; }
+    w.k += e.path.length - 1; if (w.k >= w.path.length - 1) this.last_walk = null; this.map.syncTy(s); return true;
+  }
+  pickMove(p, req, s, res) {
+      $('#go').className = ''; this.moveMode(p, req, s, res);
       const d = distFrom(s.fest, s.cfg.world), M = this.map; M.hi = new Map(req.opts.map(i => [i, d[i]])); M.frame([p.pos, ...req.opts]); this.bar(false, '光っている駅をタップして行き先をえらぶ');
       const adv = moveAdvice(s, p.i, req.opts, !!req.bargain), best = adv[0]?.to ?? [...req.opts].sort((a, b) => d[a] - d[b])[0], tips = $('#tips');
       const show = i => {
@@ -257,7 +290,6 @@ export class Stage {
       };
       this.pickCb = i => { if (!M.hi.has(i)) return false; if (M.sel === i) { se('tap'); res({ to: i }); } else { se('tap'); show(i); } return true; };
       show(best);
-    });
   }
   async ask_shop(p, req, s) {
     const T = TOWNS[req.town], sel = new Set(), cost = i => s.own[i] === p.i ? upPrice(s, p.i, i) : shopPrice(s, p.i, i, !!req.bargain), pick = () => [[...sel].filter(i => s.own[i] < 0), [...sel].filter(i => s.own[i] === p.i)], sum = () => [...sel].reduce((a, i) => a + cost(i), 0);
@@ -316,12 +348,12 @@ export class Stage {
 
 const GUIDE = {
   main: s => ['まずはサイコロ！', `赤い「サイコロ」を押すと列車が進みます。めざすのは、お祭りの町 <b>${TOWNS[s.fest].name}</b>。${s.cfg.exact === false ? '' : 'ぴったりの目で止まると到着です。'}「きっぷ」を使うと、もっと速く進めることも。`],
-  move: () => ['行き先をえらぼう', '光っている駅のどれかへ進めます。迷ったら、<b>「おすすめ」のまま「ここへ行く」</b>で大丈夫。慣れたら、お店やきっぷも狙ってみましょう。'],
+  move: () => ['行き先をえらぼう', '光っている駅のどれかへ進めます。迷ったら、<b>「おすすめ」のまま「ここへ行く」</b>で大丈夫。慣れたら、お店やきっぷも狙ってみましょう。上の<b>「1マスずつ」</b>を押すと、列車を1マスずつ自分で動かせます。'],
   shop: s => ['お店を買おう', `お店は毎年3月の終わりにお金を生みます。同じ町をぜんぶ集めると<b>収益2倍</b>${s.cfg.combo ? '、同じ業種を全国で集めても<b>収益アップ</b>' : ''}。現金は少し残しておくと安心です。`],
 };
 export const HELP = `<h2 class="hd">あそびかた</h2><div class="help">
 <h3>めざすもの</h3><p>動物の社長になって列車で全国をめぐり、お店を集めて、決められた年数のあとに<b>いちばんのお金持ち会社</b>になれば優勝！</p>
-<h3>自分の番にすること</h3><ol><li>使いたければ「きっぷ」を1枚使う</li><li>サイコロをふる</li><li>光っている駅から行き先をえらぶ</li><li>止まった駅でお買い物やできごと</li></ol>
+<h3>自分の番にすること</h3><ol><li>使いたければ「きっぷ」を1枚使う</li><li>サイコロをふる</li><li>光っている駅から行き先をえらぶ（「1マスずつ」に切り替えると、自分で1マスずつ進める）</li><li>止まった駅でお買い物やできごと</li></ol>
 <p>迷ったら「おすすめ」のままでOK。「つぎの目標」を押すと、その町が地図に出る。</p>
 <h3>お祭りの町</h3><p>屋台が立っている町へ一番乗りすると、大きなごほうび。目がぴったりで止まらないと到着にならない。近づいたら「ぴたりきっぷ」や「大またきっぷ」の出番。通りかかっただけで到着にしたい時は、「メニュー → せってい」で変えられる。</p>
 <h3>駅のしるし</h3>${Object.entries(SPACE).filter(([k]) => k !== 'town').map(([k, v]) => `<div class="hk"><span>${nodeIcon(k)}</span><p><b>${v.name}</b>${{ gain: 'お金が増える。秋はとくに多い', loss: 'お金が減る。冬はとくに多い', ticket: 'きっぷを3枚から1枚えらべる', onsen: 'ビュー太を追いはらえる', event: 'なにが起きるかわからない' }[k]}</p></div>`).join('')}
