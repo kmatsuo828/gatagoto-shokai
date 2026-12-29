@@ -108,7 +108,7 @@ test('通信の次のイベントで、地図が新しい所有者を参照す�
 });
 test('代打に渡すとサイコロ・きっぷの入力待ちを解除する', async t => {
   const btn = () => ({ classList: { add() {}, remove() {}, toggle() {} } });
-  const els = { '#btnDice': btn(), '#btnTic': btn(), '#acts': btn(), '#hint': {}, '#go': {}, '#tips': {} };
+  const els = { '#btnDice': btn(), '#btnTic': btn(), '#acts': btn(), '#hint': {}, '#go': {}, '#mv': {}, '#tips': {} };
   globalThis.document = { addEventListener() {}, querySelectorAll: () => [], querySelector: k => els[k] };
   t.after(() => { delete globalThis.document; });
   const { Stage } = await import('../web/js/ui.js');
@@ -175,7 +175,7 @@ test('1台2人での代打切替とセーブ再開で、同じ操作なら最終
 
 test('手引き・交代画面の途中で打ち切ると、古い操作ボタンを出さない', async t => {
   const btn = () => ({ classList: { add() {}, remove() {}, toggle() {} } });
-  const els = { '#btnDice': btn(), '#btnTic': btn(), '#acts': btn(), '#hint': {}, '#go': {}, '#tips': {} };
+  const els = { '#btnDice': btn(), '#btnTic': btn(), '#acts': btn(), '#hint': {}, '#go': {}, '#mv': {}, '#tips': {} };
   globalThis.document = { addEventListener() {}, querySelectorAll: () => [], querySelector: k => els[k] };
   t.after(() => { delete globalThis.document; });
   const { Stage } = await import('../web/js/ui.js');

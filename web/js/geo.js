@@ -116,6 +116,18 @@ export function distFrom(src, world) {
   return d;
 }
 
+// 1マスずつ進むとき、つぎに行ける駅（reach と同じ決まり。すぐ折り返すのは行き止まりだけ）
+export function stepsFrom(path, fest, world) {
+  const at = path.at(-1), prev = path.length > 1 ? path.at(-2) : -1; if (path.length > 1 && at === fest) return [];
+  const o = nextOf(at, world); return o.length > 1 ? o.filter(m => m !== prev) : [...o];
+}
+// 1マスずつ進んだ道順が、出た目のとおりか
+export function okPath(path, from, n, fest, world) {
+  if (!Array.isArray(path) || path.length < 2 || path.length > n + 1 || path[0] !== from) return false;
+  for (let k = 1; k < path.length; k++) if (!stepsFrom(path.slice(0, k), fest, world).includes(path[k])) return false;
+  return path.length === n + 1 || path.at(-1) === fest;
+}
+
 // ちょうど n 歩で行ける駅と道順。すぐ折り返すのは行き止まりだけ。お祭りの町は途中でも止まれる。
 export function reach(from, n, fest, world) {
   const out = new Map();
