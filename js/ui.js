@@ -4,7 +4,8 @@ import { NODES, distFrom } from './geo.js';
 import { face, typhoon, mark, nodeIcon, FEST, COIN } from './art.js';
 import { yen, assetsOf, incomeOf, shopIncome, shopValue, shopsOf, ranking, comboOf, shopPrice, upPrice, townOwner, seasonOf, monthName, prefsOf, LV_NAME, inPlay, MAX_YEARS } from './engine.js';
 import { moveAdvice, buyPreview, goals, skillOf } from './advice.js';
-import { se, bgm } from './audio.js';
+import { se, bgm, bgmName, cue } from './audio.js';
+import { base, cueOf } from './mood.js';
 import { finale } from './finale.js';
 import { ECO, ecoOf } from './events.js';
 import { scene } from './scene.js';
@@ -110,6 +111,12 @@ export class Stage {
 
   // ---- できごと ----
   async play(e, s) {
+    if (this.ended.has(s)) return; const c = cueOf(e, e.t === 'ticket' && TICKETS[e.id].arg === 'foe'); if (!c) return this.act(e, s);
+    cue(c); try { await this.act(e, s); } finally { if (!this.ended.has(s)) cue(null); }
+  }
+  // ふだんの曲を、いまの場面に合わせる。大嵐の曲は、月が変わるか台風が去るまでつづく
+  song(s, fresh) { bgm(base(s, this.mine(s.pi)), fresh); }
+  async act(e, s) {
     if (this.ended.has(s)) return; const on = () => !this.ended.has(s), pop = (...a) => on() ? showPop(...a) : Promise.resolve(), card = (...a) => on() ? showCard(...a) : Promise.resolve();
     const M = this.map, pl = e.p != null ? s.players[e.p] : null; const T = i => TOWNS[i];
     const fresh = !this.s || e.t === 'resume' || e.t === 'start'; this.s = s;
@@ -117,17 +124,17 @@ export class Stage {
     if (fresh) { M.sync(s); M.lookNode(s.players[s.pi].pos, undefined, true); }
     switch (e.t) {
       case 'start': this.hud(s); bgm('s0'); se('whistle'); await pop(`<div class="open"><h1>しゅっぱつ進行！</h1><p>${T(e.town).name}駅から、${s.cfg.years}年間の旅がはじまる</p><div class="faces">${s.players.map(p => `<span>${face(p.ch, p.i, 'happy')}<small>${esc(p.name)}</small></span>`).join('')}</div></div>`, { time: 3200 }); break;
-      case 'resume': this.hud(s); bgm(s.ty.on >= 0 && s.ty.lv === 3 ? 'wind' : 's' + seasonOf(s.month)); break;
+      case 'resume': this.hud(s); s.ty.on >= 0 && s.ty.lv === 3 ? bgm('wind') : this.song(s); break;
       case 'fest': {
         M.fest = e.town; const t = T(e.town); M.lookNode(e.town); await sleep(ms(450)); se('whistle');
         await pop(`<div class="festcard"><div class="lan">${FEST}</div><small>つぎのお祭りは</small><h1>${t.name}</h1><p>${t.pref === t.name ? REGIONS[t.region].name : t.pref}</p><p class="pz">一番乗りのごほうび<b>${yen(e.prize)}</b></p></div>`, { time: 2600 }); this.hud(s); M.lookNode(s.players[s.pi].pos); break;
       }
       case 'month': {
-        const m = seasonOf(s.month); M.season = m; this.hud(s); bgm('s' + m); se('month');
+        const m = seasonOf(s.month); M.season = m; this.hud(s); this.song(s, s.month % 3 === 0); se('month');
         if (e.yearTop || e.first || s.month % 3 === 0) await pop(`<div class="season s${m}"><small>${s.year}年目</small><h1>${SEASONS[m]}が来た</h1></div>`, { time: 1100 }); break;
       }
       case 'turn': {
-        this.hud(s); closeSheets(); M.lookNode(pl.pos); se('turn'); const h = this.mine(e.p);
+        this.hud(s); closeSheets(); if (bgmName() !== 'wind') this.song(s); M.lookNode(pl.pos); se('turn'); const h = this.mine(e.p);
         await pop(`<div class="turn" style="--c:${SEAT_COLORS[e.p]}">${face(pl.ch, e.p, s.ty.on === e.p ? 'sad' : 'n')}<div><small>${pl.kind === 'cpu' ? 'CP' : ''} ${CHARS[pl.ch].title}</small><b>${esc(pl.name)}の番</b></div></div>`, { time: h ? 1000 : 620 }); break;
       }
       case 'ticket': this.hud(s); se('ticket'); await this.show('ticket', { id: e.id, ch: pl.ch, seat: e.p, foe: TICKETS[e.id].arg === 'foe' && s.players[e.arg] ? { ch: s.players[e.arg].ch, seat: e.arg } : null }, 900, on, () => pop(`<div class="use"><small>${esc(pl.name)}社長が使った！</small>${TIC(e.id)}<p>${TICKETS[e.id].desc}</p>${TICKETS[e.id].arg === 'foe' ? `<p>→ <b>${esc(s.players[e.arg]?.name)}社長</b>へ</p>` : ''}</div>`, { time: 1300, cls: 'low' })); break;
@@ -139,21 +146,21 @@ export class Stage {
       case 'happen': this.hud(s); se(e.tone === 'bad' ? 'lose' : 'turn'); await card(s, { ...e, icon: '？', time: readTime(e.text) + 300 }); break;
       case 'local': this.hud(s); se(e.tone === 'bad' ? 'lose' : e.v > 5000 ? 'bigcoin' : 'turn'); await this.show(e.gate ? 'gate' : e.land ? 'land' : 'town', { town: e.town, land: e.land, fx: e.fx, ok: e.gate === 1, ch: pl.ch, seat: e.p }, e.gate ? 1300 : 1100, on, () => card(s, { ...e, cls: 'low', art: `<i class="evm">${mark(T(e.town).mark)}</i>${face(pl.ch, e.p, e.tone === 'bad' ? 'sad' : 'happy')}`, head: e.gate ? REGIONS[e.land].name + 'の入国審査' : e.land ? REGIONS[e.land].name + 'ならではのできごと' : `${T(e.town).name}だけのできごと` })); break;
       case 'sudden': this.hud(s); se(e.tone === 'bad' ? 'lose' : e.v > 5000 ? 'bigcoin' : 'turn'); await this.show('fx', { fx: e.fx, ch: pl.ch, seat: e.p }, '当外'.includes(e.fx || '-') ? 1500 : 900, on, () => card(s, { ...e, cls: 'low', icon: '突', head: 'とつぜんのできごと' })); break;
-      case 'eco': { this.hud(s); const x = ECO[e.k]; se(x?.tone === 'bad' ? 'lose' : 'month'); await this.show('eco', { k: e.k, ch: s.players[s.pi].ch, seat: s.pi }, 1100, on, () => pop(x ? `<div class="news ecn ${x.tone}"><h2>${x.name}</h2><p>${x.text}</p><p class="ef">${x.effect}<b>${e.left}か月つづく見こみ</b></p></div>` : `<div class="news ecn"><h2>${esc(e.end)}がおわった</h2><p>いつもの景気にもどった。</p></div>`, { time: x ? 3000 : 1500, hold: opt.hold, cls: x ? 'low' : '' })); break; }
+      case 'eco': { this.hud(s); if (bgmName() !== 'wind') this.song(s, true); const x = ECO[e.k]; se(x?.tone === 'bad' ? 'lose' : 'month'); await this.show('eco', { k: e.k, ch: s.players[s.pi].ch, seat: s.pi }, 1100, on, () => pop(x ? `<div class="news ecn ${x.tone}"><h2>${x.name}</h2><p>${x.text}</p><p class="ef">${x.effect}<b>${e.left}か月つづく見こみ</b></p></div>` : `<div class="news ecn"><h2>${esc(e.end)}がおわった</h2><p>いつもの景気にもどった。</p></div>`, { time: x ? 3000 : 1500, hold: opt.hold, cls: x ? 'low' : '' })); break; }
       case 'stamp': this.hud(s); se('stamp'); await pop(`<div class="stamp"><div>${mark(T(e.town).mark)}<b>${T(e.town).name}</b><small>${T(e.town).pref}</small></div><p>駅スタンプ！ ＋${yen(e.v)}</p></div>`, { time: 950 }); break;
       case 'stampBonus': this.hud(s); se('fanfare'); burst(3, 'conf'); await pop(`<div class="gold"><small>${esc(pl.name)}社長</small><h1>${e.title}</h1><p class="pz">お祝い金<b>${yen(e.v)}</b></p><p>${e.gift ?? TICKETS[e.ticket].name}！</p></div>`, { time: 2800 }); break;
       case 'gotTicket': this.hud(s); se('ticket'); if (!this.mine(e.p)) await pop(`<div class="use"><small>${esc(pl.name)}社長が手に入れた</small>${TIC(e.id)}</div>`, { time: 900 }); break;
       case 'arrive': {
-        this.hud(s); bgm('fest'); se('fanfare'); burst(7);
-        await pop(`<div class="arrive"><div class="lan">${FEST}</div>${face(pl.ch, e.p, 'happy')}<h1>${T(e.town).name}に一番乗り！</h1><p>${esc(pl.name)}社長、お祭りにとうちゃく！</p><p class="pz">ごほうび<b>${yen(e.v)}</b></p></div>`, { time: 4600 }); bgm('s' + seasonOf(s.month)); break;
+        this.hud(s); se('fanfare'); burst(7);
+        await pop(`<div class="arrive"><div class="lan">${FEST}</div>${face(pl.ch, e.p, 'happy')}<h1>${T(e.town).name}に一番乗り！</h1><p>${esc(pl.name)}社長、お祭りにとうちゃく！</p><p class="pz">ごほうび<b>${yen(e.v)}</b></p></div>`, { time: 4600 }); break;
       }
       case 'visit': break;
       case 'bought': this.hud(s); se('bigcoin'); await pop(`<div class="buy" style="--c:${SEAT_COLORS[e.p]}"><small>${esc(pl.name)}社長・${T(e.town).name}</small>${[...e.bought.map(i => [i, 'お買い上げ']), ...e.upped.map(i => [i, LV_NAME[s.lv[i]]])].map(([i, w]) => `<p><b>${SHOPS[i].name}</b><i>${w}</i></p>`).join('')}</div>`, { time: 1100 + 200 * (e.bought.length + e.upped.length) }); break;
       case 'mono': se('fanfare'); burst(2, 'conf'); await pop(`<div class="gold"><div class="mk">${mark(T(e.town).mark)}</div><h1>${T(e.town).name}を町おこし！</h1><p>${esc(pl.name)}社長がこの町のお店をぜんぶ集めた！<br>この町の収益が2倍に！</p></div>`, { time: 2400 }); break;
-      case 'typhoonOn': M.syncTy(s); this.hud(s); se('wind'); M.shake = .6; bgm(s.ty.lv === 3 ? 'wind' : 's' + seasonOf(s.month)); await card(s, { text: `${e.lead} ${pl.name}社長に、台風小僧ビュー太がくっついた！`, art: typhoon(s.ty.lv), tone: 'bad' }); break;
+      case 'typhoonOn': M.syncTy(s); this.hud(s); se('wind'); M.shake = .6; s.ty.lv === 3 ? bgm('wind') : this.song(s); await card(s, { text: `${e.lead} ${pl.name}社長に、台風小僧ビュー太がくっついた！`, art: typhoon(s.ty.lv), tone: 'bad' }); break;
       case 'typhoon': this.hud(s); if (!e.calm) { se('wind'); M.shake = .3 + s.ty.lv * .15; } await card(s, { text: e.text, v: e.v, art: typhoon(s.ty.lv, e.calm ? 'sleep' : ''), tone: e.calm ? '' : 'bad' }); break;
       case 'typhoonGrow': this.hud(s); se('wind'); M.shake = 1; if (e.lv === 3) bgm('wind'); await pop(`<div class="grow">${typhoon(e.lv)}<h1>${e.lv === 3 ? '大嵐ビュー太になった！' : '突風ビュー太に育った！'}</h1><p>${e.lv === 3 ? '早く温泉（湯けむり駅）へ！ それとも、だれかとすれちがう？' : 'いたずらが、ちょっと強くなった…'}</p></div>`, { time: 2300 }); break;
-      case 'typhoonOff': M.syncTy(s); this.hud(s); se('warp'); bgm('s' + seasonOf(s.month)); await card(s, { text: e.text, art: typhoon(1), tone: 'good' }); break;
+      case 'typhoonOff': M.syncTy(s); this.hud(s); se('warp'); this.song(s); await card(s, { text: e.text, art: typhoon(1), tone: 'good' }); break;
       case 'typhoonMove': { M.ty.show = true; const n = NODES[e.path[0]]; M.ty.x = n.x; M.ty.y = n.y; M.lookNode(e.path.at(-1)); se('wind'); await sleep(ms(250)); await M.tyMove(e.path, ms(330)); await pop(`<div class="small">${typhoon(s.ty.lv)}<p>ビュー太が <b>${esc(s.players[e.target].name)}社長</b> の現金のにおいに寄ってきた…</p></div>`, { time: 1000 }); break; }
       case 'news': this.hud(s); se('month'); await pop(`<div class="news"><h2>列島しんぶん</h2><p>${esc(e.text)}</p>${e.gains?.some(v => v) ? `<ul>${s.players.map(p => e.gains[p.i] ? `<li>${face(p.ch, p.i, e.gains[p.i] < 0 ? 'sad' : 'happy')}<b class="${e.gains[p.i] < 0 ? 'neg' : ''}">${e.gains[p.i] > 0 ? '＋' : ''}${yen(e.gains[p.i])}</b></li>` : '').join('')}</ul>` : ''}${e.ids ? `<ul>${s.players.map(p => `<li>${face(p.ch, p.i, 'happy')}<b>${e.gifts?.[p.i] ?? TICKETS[e.ids[p.i]].name}</b></li>`).join('')}</ul>` : ''}</div>`, { time: 2500, hold: opt.hold }); break;
       case 'settle': this.hud(s); bgm('title'); await this.settle(e, s); break;
@@ -265,9 +272,9 @@ export class Stage {
     const [buy, up] = pick(); return { buy, up };
   }
   async ask_choose(p, req, s) {
-    const T = req.town >= 0 ? TOWNS[req.town] : null; se('turn');
+    const T = req.town >= 0 ? TOWNS[req.town] : null; se('turn'); cue('gate');
     const r = await sheet(`<div class="chs"><span>${T ? mark(T.mark) : face(p.ch, p.i)}</span><div><small>${req.head ? esc(req.head) : T ? T.name + 'だけのできごと' : 'とつぜんのできごと'}</small><p>${esc(req.text)}</p></div></div>${req.note ? `<p class="mt">${esc(req.note)}<br>いまの現金 ${yen(p.cash)}</p>` : ''}<div class="row chr"><button class="btn" data-r="1">${esc(req.opts[1])}</button><button class="btn red" data-r="0">${esc(req.opts[0])}</button></div>`, { cls: 'mid', close: false });
-    return { n: r == null ? 1 : +r };
+    cue(null); return { n: r == null ? 1 : +r };
   }
   async ask_pick(p, req) { se('ticket'); return { id: await sheet(`<h2 class="hd">きっぷ売り場</h2><p class="mt">1枚えらんで持っていける</p><div class="tlist">${req.list.map(id => `<button data-r="${id}">${TIC(id)}<div><small class="${TICKETS[id].kind}">${KIND[TICKETS[id].kind]}</small><p>${TICKETS[id].desc}</p></div></button>`).join('')}</div>`, { close: false }) }; }
   async ask_discard(p, req) { return { id: await sheet(`<h2 class="hd">きっぷ入れがいっぱい！</h2><p class="mt">「${TICKETS[req.id].name}」と入れかえるきっぷは？</p><div class="tlist slim">${p.tickets.map(id => `<button data-r="${id}">${TIC(id)}</button>`).join('')}</div><button class="btn wide" data-r="">新しいきっぷをあきらめる</button>`, { close: false }) }; }
