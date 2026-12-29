@@ -33,3 +33,7 @@ node android/build.mjs      # APKを作る（JDK 17 と Android build-tools が�
 ## 演出（1.4.0）
 
 `web/js/scene.js` が、突発イベント・町だけのできごと・景気・きっぷ・入国審査の絵を canvas に描く。画像や音声のファイルは使わない。検査は `node test/scenes.mjs`（全部を並べて `shots/scenes/` に撮る）。国ならではのできごとと入国審査の中身は `web/js/events.js` の `LAND_EVENTS` と `GATE`。
+
+## BGM（1.5.0）
+
+`web/js/inst.js` が楽器の音を計算で作り（音声ファイルなし）、`web/js/music.js` が楽譜と曲ごとの編成（BAND）、`web/js/mood.js` が場面に合う曲を決める。`bgm()` はふだんの曲、`cue()` はできごとの間だけの曲で、終わるとふだんの曲が途中からつづく。検査は `node test/bgm.mjs` `test/inst.mjs` `test/bgmlive.mjs` `test/cue.mjs` と `node --test test/mood.mjs`。

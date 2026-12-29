@@ -1,7 +1,7 @@
 // 音楽と効果音。すべてその場で合成する（音声ファイルなし）。曲の楽譜は music.js
-import { SONGS, LEVEL, band, play } from './music.js';
+import { SONGS, LEVEL, band, play, warm } from './music.js';
 let ac = null, master, bgmG, seG, noise;
-let song = null, step = 0, nextT = 0, timer = 0, want = null, now = null;
+let song = null, step = 0, nextT = 0, timer = 0, now = null;
 export const vol = { bgm: 0.6, se: 0.8 };
 
 export function unlock() {
@@ -12,9 +12,9 @@ export function unlock() {
     noise = ac.createBuffer(1, ac.sampleRate, ac.sampleRate); const d = noise.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
   }
   if (ac.state !== 'running') ac.resume?.().catch(() => { });
-  if (want && song !== want) bgm(want);
+  sync();
 }
-export function setVol() { if (!ac) return; bgmG.gain.value = vol.bgm * LEVEL; seG.gain.value = vol.se * 0.6; }
+export function setVol() { if (!ac) return; bgmG.gain.value = vol.bgm * LEVEL; seG.gain.value = vol.se * 0.9; }
 document.addEventListener('visibilitychange', () => { if (!ac) return; document.hidden ? ac.suspend() : ac.resume(); });
 
 const hz = m => 440 * 2 ** ((m - 69) / 12);
@@ -30,12 +30,38 @@ function hiss(out, t, dur, g, f = 6000, q = .7, type = 'bandpass', to = 0) {
 function tick() {
   if (!song || ac.state !== 'running') return; const e = 15 / SONGS[song].bpm;
   if (nextT < ac.currentTime) { const n = Math.ceil((ac.currentTime + .03 - nextT) / e); step += n; nextT += n * e; } // 画面が重くて遅れたら、拍を保ったまま先へ
-  while (nextT < ac.currentTime + .5) { play(now, song, step, nextT); step++; nextT += e; }
+  while (nextT < ac.currentTime + .5) {
+    if ((made[song] || 0) <= Math.min(step + 16, SONGS[song].len - 1)) { nextT = Math.max(nextT, ac.currentTime + .06); return; } // 音がまだできていなければ、できるまで待つ
+    play(now, song, step, nextT); step++; nextT += e;
+  }
 }
-export function bgm(name) {
-  want = name; if (!ac || ac.state === 'closed') return; if (song === name) return;
-  if (now) { const o = now.out, t = ac.currentTime; o.gain.setValueAtTime(1, t); o.gain.linearRampToValueAtTime(0, t + .12); setTimeout(() => o.disconnect(), 700); now = null; }
-  song = name; step = 0; nextT = ac.currentTime + .1; clearInterval(timer); if (name) { now = band(ac, bgmG); timer = setInterval(tick, 60); tick(); }
+// 流す曲は2段。base＝ふだんの曲、over＝できごとの曲（終わると、ふだんの曲が途中からつづく）
+let base = null, over = null, asOver = false, offT = 0; const mark = {};
+function sync() {
+  const w = over || base; if (!ac || ac.state === 'closed') return; if (song === w) { asOver = !!over && over !== base; return; }
+  if (now) {
+    const o = now.out, t = ac.currentTime; o.gain.cancelScheduledValues(t); o.gain.setValueAtTime(o.gain.value, t); o.gain.linearRampToValueAtTime(0, t + .12); setTimeout(() => o.disconnect(), 700); now = null;
+    if (!asOver) mark[song] = Math.max(0, step - Math.round(Math.max(0, nextT - t) / (15 / SONGS[song].bpm))) & ~15; // いま聞こえている小節の頭
+  }
+  asOver = !!over; song = w; step = !asOver && mark[w] || 0; nextT = ac.currentTime + .1; clearInterval(timer);
+  if (w) { now = band(ac, bgmG); if (step) { now.out.gain.setValueAtTime(.2, nextT); now.out.gain.linearRampToValueAtTime(1, nextT + .5); } timer = setInterval(tick, 60); warmUp(w); tick(); }
+}
+// fresh: 前の続きからでなく、頭から
+export function bgm(name, fresh) {
+  if (fresh && name !== base) delete mark[name];
+  base = name; if (!name || name === 'title' || name === 'win') { clearTimeout(offT); over = null; delete mark[name]; } // 場面が大きく変わる時は、できごとの曲も終わり
+  sync();
+}
+// 楽器の音は計算に少し時間がかかるので、手のすいた時に少しずつ作っておく。いま流す曲を先に
+const made = {}; let warmT = 0, first = null;
+function warmUp(name) {
+  if (name) first = name; const left = Object.keys(SONGS).filter(x => (made[x] || 0) < SONGS[x].len), n = left.includes(first) ? first : left[0]; clearTimeout(warmT); if (!n) return;
+  made[n] = warm(ac, n, made[n] || 0, 5); warmT = setTimeout(warmUp, n === song ? 4 : 40);
+}
+export const bgmName = () => base;
+// できごとの曲。null で終わり。続けて次のできごとが来たら切れ目なくつなぐ
+export function cue(name) {
+  clearTimeout(offT); if (name) { over = name; sync(); } else if (over) offT = setTimeout(() => { over = null; sync(); }, 450);
 }
 
 export function se(n, len = 1) {
@@ -65,3 +91,4 @@ export function se(n, len = 1) {
     case 'month': T(81, 0, .3, 'sine', .3); break;
   }
 }
+export const playing = () => ({ song, step }); // 検査用
